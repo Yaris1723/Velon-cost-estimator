@@ -1,10 +1,16 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { hashPassword, isHashed, verifyPassword } from '@/lib/password';
+
+/** First sign-in only: the app makes the admin replace it before anything opens. */
+export const STARTER_PASSWORD = 'admin123';
+export const MIN_PASSWORD_LENGTH = 8;
 
 export interface User {
   name: string;
   email: string;
   role: 'admin' | 'user';
+  mustChangePassword?: boolean;
 }
 
 export interface RegisteredUser {
@@ -20,10 +26,12 @@ interface AuthStore {
   registeredUsers: RegisteredUser[];
   
   // Actions
-  login: (email: string, password: string) => boolean;
+  login: (email: string, password: string) => Promise<boolean>;
   logout: () => void;
   updateProfile: (email: string, name: string) => void;
-  createUserAccount: (user: Omit<RegisteredUser, 'role'>) => { success: boolean; message: string };
+  createUserAccount: (user: Omit<RegisteredUser, 'role'>) => Promise<{ success: boolean; message: string }>;
+  changePassword: (current: string, next: string) => Promise<{ success: boolean; message: string }>;
+  verifyAdminPassword: (password: string) => Promise<boolean>;
   deleteUserAccount: (email: string) => void;
 }
 
@@ -31,7 +39,7 @@ const INITIAL_USERS: RegisteredUser[] = [
   {
     name: "Admin Velon",
     email: "admin@velon.com",
-    password: "admin123",
+    password: STARTER_PASSWORD,
     role: "admin"
   }
 ];
@@ -43,16 +51,49 @@ export const useAuthStore = create<AuthStore>()(
       user: null,
       registeredUsers: INITIAL_USERS,
 
-      login: (email, password) => {
+      login: async (email, password) => {
         const found = get().registeredUsers.find(
-          (u) => u.email.toLowerCase() === email.toLowerCase() && u.password === password
+          (u) => u.email.toLowerCase() === email.trim().toLowerCase()
         );
-        if (found) {
-          set({
-            isAuthenticated: true,
-            user: { name: found.name, email: found.email, role: found.role },
-          });
-          return true;
+        if (!found || !(await verifyPassword(password, found.password))) return false;
+
+        const stored = isHashed(found.password) ? found.password : await hashPassword(password);
+        set((state) => ({
+          isAuthenticated: true,
+          user: {
+            name: found.name,
+            email: found.email,
+            role: found.role,
+            mustChangePassword: password === STARTER_PASSWORD,
+          },
+          registeredUsers: state.registeredUsers.map((u) =>
+            u.email === found.email ? { ...u, password: stored } : u
+          ),
+        }));
+        return true;
+      },
+
+      changePassword: async (current, next) => {
+        const { user, registeredUsers } = get();
+        const account = registeredUsers.find((u) => u.email === user?.email);
+        if (!user || !account) return { success: false, message: "Please sign in again." };
+        if (!(await verifyPassword(current, account.password))) {
+          return { success: false, message: "The current password is wrong." };
+        }
+        if (next.length < MIN_PASSWORD_LENGTH || next === STARTER_PASSWORD) {
+          return { success: false, message: `Use a new password with at least ${MIN_PASSWORD_LENGTH} characters.` };
+        }
+        const password = await hashPassword(next);
+        set((state) => ({
+          user: { ...user, mustChangePassword: false },
+          registeredUsers: state.registeredUsers.map((u) => (u.email === account.email ? { ...u, password } : u)),
+        }));
+        return { success: true, message: "Password changed." };
+      },
+
+      verifyAdminPassword: async (password) => {
+        for (const u of get().registeredUsers) {
+          if (u.role === 'admin' && (await verifyPassword(password, u.password))) return true;
         }
         return false;
       },
@@ -75,15 +116,19 @@ export const useAuthStore = create<AuthStore>()(
         };
       }),
 
-      createUserAccount: (newUser) => {
+      createUserAccount: async (newUser) => {
         const exists = get().registeredUsers.some(
           (u) => u.email.toLowerCase() === newUser.email.toLowerCase()
         );
         if (exists) {
           return { success: false, message: "User with this email already exists." };
         }
+        if (newUser.password.length < MIN_PASSWORD_LENGTH) {
+          return { success: false, message: `Password needs at least ${MIN_PASSWORD_LENGTH} characters.` };
+        }
         const userWithRole: RegisteredUser = {
           ...newUser,
+          password: await hashPassword(newUser.password),
           role: 'user'
         };
         set((state) => ({

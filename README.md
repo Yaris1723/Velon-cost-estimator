@@ -6,14 +6,21 @@ A premium internal web application for construction cost estimation, material qu
 
 - **Dashboard**: Track and manage all project estimations.
 - **Auto-Quantity Calculation**: Estimate materials based on built-up area and construction thumb rules.
-- **Pricing Entry**: Real-time pricing adjustment for materials.
-- **BOQ Generation**: Generate professional PDF, Excel summaries, and printable layouts.
+- **Auto / Manual prices**: Auto reads Tamil Nadu market prices by city (`src/lib/live-rates.ts`, `/api/rates`); Manual lets you type your own. Saved estimates keep the prices they were quoted with.
+- **New building or added floors**: Build on an empty plot, or add floors on top of an existing building.
+- **Labour and other costs**: Labour, wastage, transport and miscellaneous are part of the expenses.
+- **BOQ Generation**: A client PDF without costs or profit, and an internal PDF and Excel with them.
 - **Version Control**: Duplicate and refine estimates (v1, v2, etc.).
 - **Local Storage**: All data is persisted locally in the browser for speed and ease of use.
 
+## Notes
+
+- Floor and foundation adjustments are planning assumptions in `src/lib/estimate.ts`. Have a structural engineer review them.
+- Accounts and estimates are stored in the browser only. Sign-in keeps casual users out but is not server security. Use **Account Settings > Backup** often.
+
 ## Tech Stack
 
-- **Framework**: Next.js 15 (App Router)
+- **Framework**: Next.js 16 (App Router)
 - **Styling**: Tailwind CSS 4 + Shadcn/UI
 - **State Management**: Zustand with Persistence
 - **Export**: jsPDF (PDF) & SheetJS (Excel)

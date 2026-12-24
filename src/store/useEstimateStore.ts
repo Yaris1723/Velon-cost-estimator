@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { CONSTRUCTION_THUMB_RULES, INITIAL_RATES, MATERIAL_CATEGORIES, MATERIAL_UNITS } from '@/lib/constants';
+import { INITIAL_RATES } from '@/lib/constants';
+import { LIBRARY_MATERIALS } from '@/lib/estimate';
+import type { LiveRates } from '@/lib/live-rates';
+
+export type RateMode = 'auto' | 'manual';
 
 export interface ProjectDetails {
   projectName: string;
@@ -18,6 +22,14 @@ export interface ProjectDetails {
   staircase: boolean;
   parking: boolean;
   sqFtRate?: number;
+  packageType?: string;
+  /** 'extension' = new floors on top of a building that already exists. */
+  projectScope?: 'new' | 'extension';
+  /** Storeys already standing (extension only); `floors` is then the storeys to add. */
+  existingFloors?: number;
+  rateMode?: RateMode;
+  /** When live prices were last put into this estimate. */
+  ratesAppliedAt?: string;
 }
 
 export interface MaterialItem {
@@ -30,19 +42,38 @@ export interface MaterialItem {
   total: number;
 }
 
+export interface EstimateSummary {
+  materialTotal: number;
+  labourCost: number;
+  contractorMargin: number;
+  wastage: number;
+  transportation: number;
+  miscellaneous: number;
+  grandTotal: number;
+  labourRate?: number;
+  existingWork?: number;
+}
+
+export interface RateChange {
+  id: string;
+  at: string;
+  name: string;
+  from: number;
+  to: number;
+  source: 'Live' | 'Manual';
+}
+
+export interface BackupData {
+  estimates: Estimate[];
+  customMaterials: CustomMaterial[];
+  rateLibrary: Record<string, number>;
+}
+
 export interface Estimate {
   id: string;
   details: ProjectDetails;
   materials: MaterialItem[];
-  summary: {
-    materialTotal: number;
-    labourCost: number;
-    contractorMargin: number;
-    wastage: number;
-    transportation: number;
-    miscellaneous: number;
-    grandTotal: number;
-  };
+  summary: EstimateSummary;
   version: number;
   status?: 'approved' | 'declined' | 'on_hold' | 'pending';
   createdAt: string;
@@ -62,6 +93,11 @@ interface EstimateStore {
   currentEstimate: Estimate | null;
   rateLibrary: Record<string, number>;
   customMaterials: CustomMaterial[];
+  rateMode: RateMode;
+  rateCity: string;
+  live: LiveRates | null;
+  liveStatus: 'idle' | 'loading' | 'error';
+  rateHistory: RateChange[];
   
   // Actions
   addEstimate: (estimate: Estimate) => void;
@@ -77,130 +113,24 @@ interface EstimateStore {
   deleteCustomMaterialRate: (id: string) => void;
   clearAllData: () => void;
   
-  // Calculation helper
-  calculateQuantities: (details: ProjectDetails) => MaterialItem[];
+  // Live rates
+  setRateMode: (mode: RateMode) => void;
+  setRateCity: (city: string) => void;
+  fetchLiveRates: () => Promise<boolean>;
+  /** Rate for a material in the given mode; falls back to the manual rate. */
+  getRate: (key: string, mode?: RateMode) => number;
+
+  restoreBackup: (data: BackupData) => number;
 }
 
-export const MOCK_ESTIMATES: Estimate[] = [
-  {
-    id: "mock-1",
-    details: {
-      projectName: "Adyar Residential Villa",
-      clientName: "Suresh Kumar",
-      location: "Chennai",
-      date: "2026-06-01",
-      projectType: "villa",
-      builtUpArea: 2500,
-      floors: 2,
-      foundationType: "Isolated Footing",
-      wallThickness: "9 inch",
-      slabThickness: "5 inch",
-      rooms: 4,
-      bathrooms: 4,
-      staircase: true,
-      parking: true,
-      sqFtRate: 2000,
-    },
-    materials: [
-      { id: '1', name: 'Cement', category: MATERIAL_CATEGORIES.CEMENT, unit: MATERIAL_UNITS.cement, quantity: 300, rate: 400, total: 120000 },
-      { id: '2', name: 'Steel / TMT Rods', category: MATERIAL_CATEGORIES.STEEL, unit: MATERIAL_UNITS.steel, quantity: 2, rate: 65000, total: 130000 },
-      { id: '3', name: 'River Sand', category: MATERIAL_CATEGORIES.SAND, unit: MATERIAL_UNITS.sand, quantity: 800, rate: 80, total: 64000 },
-      { id: '4', name: 'M-Sand', category: MATERIAL_CATEGORIES.MSAND, unit: MATERIAL_UNITS.mSand, quantity: 1200, rate: 60, total: 72000 },
-      { id: '5', name: '20mm Jalli', category: MATERIAL_CATEGORIES.JALLI_20, unit: MATERIAL_UNITS.jalli20, quantity: 1000, rate: 64, total: 64000 }
-    ],
-    summary: {
-      materialTotal: 450000,
-      labourCost: 150000,
-      contractorMargin: 10,
-      wastage: 5,
-      transportation: 30000,
-      miscellaneous: 20000,
-      grandTotal: 650000,
-    },
-    version: 1,
-    createdAt: "2026-06-01T10:00:00.000Z",
-    updatedAt: "2026-06-01T10:00:00.000Z",
-  },
-  {
-    id: "mock-2",
-    details: {
-      projectName: "OMR Commercial Office",
-      clientName: "Karthik Raja",
-      location: "Kanchipuram",
-      date: "2026-06-02",
-      projectType: "commercial",
-      builtUpArea: 1800,
-      floors: 1,
-      foundationType: "Isolated Footing",
-      wallThickness: "9 inch",
-      slabThickness: "5 inch",
-      rooms: 2,
-      bathrooms: 2,
-      staircase: false,
-      parking: true,
-      sqFtRate: 1800,
-    },
-    materials: [
-      { id: '1', name: 'Cement', category: MATERIAL_CATEGORIES.CEMENT, unit: MATERIAL_UNITS.cement, quantity: 250, rate: 400, total: 100000 },
-      { id: '2', name: 'Steel / TMT Rods', category: MATERIAL_CATEGORIES.STEEL, unit: MATERIAL_UNITS.steel, quantity: 1.5, rate: 65000, total: 97500 },
-      { id: '3', name: 'River Sand', category: MATERIAL_CATEGORIES.SAND, unit: MATERIAL_UNITS.sand, quantity: 600, rate: 80, total: 48000 },
-      { id: '4', name: 'M-Sand', category: MATERIAL_CATEGORIES.MSAND, unit: MATERIAL_UNITS.mSand, quantity: 900, rate: 60, total: 54000 },
-      { id: '5', name: '20mm Jalli', category: MATERIAL_CATEGORIES.JALLI_20, unit: MATERIAL_UNITS.jalli20, quantity: 800, rate: 64, total: 51200 }
-    ],
-    summary: {
-      materialTotal: 350700,
-      labourCost: 100000,
-      contractorMargin: 10,
-      wastage: 5,
-      transportation: 30000,
-      miscellaneous: 19300,
-      grandTotal: 500000,
-    },
-    version: 1,
-    createdAt: "2026-06-02T10:00:00.000Z",
-    updatedAt: "2026-06-02T10:00:00.000Z",
-  },
-  {
-    id: "mock-3",
-    details: {
-      projectName: "Anna Nagar Apartment Interior",
-      clientName: "Meena Krishnan",
-      location: "Chennai",
-      date: "2026-06-03",
-      projectType: "interior",
-      builtUpArea: 1200,
-      floors: 1,
-      foundationType: "Isolated Footing",
-      wallThickness: "9 inch",
-      slabThickness: "5 inch",
-      rooms: 3,
-      bathrooms: 2,
-      staircase: false,
-      parking: false,
-      sqFtRate: 1500,
-    },
-    materials: [
-      { id: '1', name: 'Cement', category: MATERIAL_CATEGORIES.CEMENT, unit: MATERIAL_UNITS.cement, quantity: 200, rate: 400, total: 80000 },
-      { id: '2', name: 'Steel / TMT Rods', category: MATERIAL_CATEGORIES.STEEL, unit: MATERIAL_UNITS.steel, quantity: 1.2, rate: 65000, total: 78000 },
-      { id: '3', name: 'River Sand', category: MATERIAL_CATEGORIES.SAND, unit: MATERIAL_UNITS.sand, quantity: 500, rate: 80, total: 40000 },
-      { id: '4', name: 'M-Sand', category: MATERIAL_CATEGORIES.MSAND, unit: MATERIAL_UNITS.mSand, quantity: 800, rate: 60, total: 48000 },
-      { id: '5', name: '20mm Jalli', category: MATERIAL_CATEGORIES.JALLI_20, unit: MATERIAL_UNITS.jalli20, quantity: 600, rate: 64, total: 38400 },
-      { id: '10', name: 'Paint', category: MATERIAL_CATEGORIES.FINISHING, unit: MATERIAL_UNITS.paint, quantity: 100, rate: 200, total: 20000 }
-    ],
-    summary: {
-      materialTotal: 304400,
-      labourCost: 90000,
-      contractorMargin: 10,
-      wastage: 5,
-      transportation: 35600,
-      miscellaneous: 20000,
-      grandTotal: 450000,
-    },
-    version: 1,
-    createdAt: "2026-06-03T10:00:00.000Z",
-    updatedAt: "2026-06-03T10:00:00.000Z",
-  }
-];
+const materialName = (state: EstimateStore, key: string) =>
+  key === 'labour'
+    ? 'Labour'
+    : LIBRARY_MATERIALS.find((m) => m.key === key)?.name ??
+      state.customMaterials.find((m) => m.key === key)?.name ??
+      key;
+
+const HISTORY_LIMIT = 30;
 
 export const useEstimateStore = create<EstimateStore>()(
   persist(
@@ -209,6 +139,11 @@ export const useEstimateStore = create<EstimateStore>()(
       currentEstimate: null,
       rateLibrary: INITIAL_RATES,
       customMaterials: [],
+      rateMode: 'manual',
+      rateCity: 'Salem',
+      live: null,
+      liveStatus: 'idle',
+      rateHistory: [],
 
       addEstimate: (estimate) => set((state) => ({ 
         estimates: [estimate, ...state.estimates] 
@@ -230,9 +165,80 @@ export const useEstimateStore = create<EstimateStore>()(
 
       setCurrentEstimate: (estimate) => set({ currentEstimate: estimate }),
 
-      updateRateLibrary: (key, rate) => set((state) => ({
-        rateLibrary: { ...state.rateLibrary, [key]: rate }
-      })),
+      updateRateLibrary: (key, rate) => set((state) => {
+        const from = state.rateLibrary[key] ?? INITIAL_RATES[key] ?? 0;
+        if (from === rate) return {};
+        const change: RateChange = {
+          id: crypto.randomUUID(), at: new Date().toISOString(),
+          name: materialName(state, key), from, to: rate, source: 'Manual',
+        };
+        return {
+          rateLibrary: { ...state.rateLibrary, [key]: rate },
+          rateHistory: [change, ...state.rateHistory].slice(0, HISTORY_LIMIT),
+        };
+      }),
+
+      setRateMode: (rateMode) => set({ rateMode }),
+
+      setRateCity: (rateCity) => set({ rateCity, liveStatus: 'idle' }),
+
+      fetchLiveRates: async () => {
+        const city = get().rateCity;
+        set({ liveStatus: 'loading' });
+        try {
+          const response = await fetch(`/api/rates?city=${encodeURIComponent(city)}`);
+          if (!response.ok) throw new Error('Live rates unavailable');
+          const live: LiveRates = await response.json();
+          // The user picked another city while this was loading.
+          if (get().rateCity !== city) return false;
+          set((state) => {
+            const previous = state.live?.city === city ? state.live.rates : {};
+            const changes: RateChange[] = Object.entries(live.rates)
+              .filter(([key, r]) => previous[key] && previous[key].rate !== r.rate)
+              .map(([key, r]) => ({
+                id: crypto.randomUUID(), at: live.fetchedAt,
+                name: materialName(state, key), from: previous[key].rate, to: r.rate, source: 'Live' as const,
+              }));
+            return {
+              live,
+              liveStatus: 'idle' as const,
+              rateHistory: [...changes, ...state.rateHistory].slice(0, HISTORY_LIMIT),
+            };
+          });
+          return true;
+        } catch {
+          if (get().rateCity === city) set({ liveStatus: 'error' });
+          return false;
+        }
+      },
+
+      getRate: (key, mode) => {
+        const { rateMode, rateCity, live, rateLibrary } = get();
+        const liveRate = live?.city === rateCity ? live.rates[key]?.rate : undefined;
+        if ((mode ?? rateMode) === 'auto' && liveRate !== undefined) return liveRate;
+        return rateLibrary[key] ?? INITIAL_RATES[key] ?? 0;
+      },
+
+      restoreBackup: (data) => {
+        const current = new Map(get().estimates.map((e) => [e.id, e]));
+        let restored = 0;
+        for (const e of data.estimates) {
+          const existing = current.get(e.id);
+          if (!existing || existing.updatedAt < e.updatedAt) {
+            current.set(e.id, e);
+            restored++;
+          }
+        }
+        set((state) => ({
+          estimates: [...current.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+          customMaterials: [
+            ...state.customMaterials,
+            ...data.customMaterials.filter((m) => !state.customMaterials.some((c) => c.id === m.id)),
+          ],
+          rateLibrary: { ...state.rateLibrary, ...data.rateLibrary },
+        }));
+        return restored;
+      },
 
       updateEstimateStatus: (id, status) => set((state) => ({
         estimates: state.estimates.map((e) => 
@@ -251,6 +257,7 @@ export const useEstimateStore = create<EstimateStore>()(
             ...estimate,
             id: newId,
             version: estimate.version + 1,
+            status: 'pending' as const,
             details: { ...estimate.details, projectName: `${estimate.details.projectName} (Copy)` },
             materials: estimate.materials.map(m => ({ ...m })),
             createdAt: new Date().toISOString(),
@@ -285,37 +292,22 @@ export const useEstimateStore = create<EstimateStore>()(
         estimates: [],
         currentEstimate: null,
         customMaterials: [],
-        rateLibrary: INITIAL_RATES
+        rateLibrary: INITIAL_RATES,
+        rateHistory: []
       }),
-
-      calculateQuantities: (details) => {
-        const rules = CONSTRUCTION_THUMB_RULES[details.projectType] || CONSTRUCTION_THUMB_RULES.residential;
-        const area = details.builtUpArea;
-        const library = get().rateLibrary;
-
-        const materials: MaterialItem[] = [
-          { id: '1', name: 'Cement', category: MATERIAL_CATEGORIES.CEMENT, unit: MATERIAL_UNITS.cement, quantity: Math.round(area * rules.cement), rate: library.cement, total: 0 },
-          { id: '2', name: 'Steel / TMT Rods', category: MATERIAL_CATEGORIES.STEEL, unit: MATERIAL_UNITS.steel, quantity: Math.round(area * rules.steel), rate: library.steel, total: 0 },
-          { id: '3', name: 'River Sand', category: MATERIAL_CATEGORIES.SAND, unit: MATERIAL_UNITS.sand, quantity: Number((area * rules.sand).toFixed(1)), rate: library.sand, total: 0 },
-          { id: '4', name: 'M-Sand', category: MATERIAL_CATEGORIES.MSAND, unit: MATERIAL_UNITS.mSand, quantity: Number((area * rules.msand).toFixed(1)), rate: library.mSand, total: 0 },
-          { id: '5', name: '40mm Jalli', category: MATERIAL_CATEGORIES.JALLI_40, unit: MATERIAL_UNITS.jalli40, quantity: Number((area * rules.jalli40).toFixed(1)), rate: library.jalli40, total: 0 },
-          { id: '6', name: '20mm Jalli', category: MATERIAL_CATEGORIES.JALLI_20, unit: MATERIAL_UNITS.jalli20, quantity: Number((area * rules.jalli20).toFixed(1)), rate: library.jalli20, total: 0 },
-          { id: '7', name: '12mm Jalli', category: MATERIAL_CATEGORIES.JALLI_12, unit: MATERIAL_UNITS.jalli12, quantity: Number((area * rules.jalli12).toFixed(1)), rate: library.jalli12, total: 0 },
-          { id: '8', name: 'Bricks / Blocks', category: MATERIAL_CATEGORIES.MASONRY, unit: MATERIAL_UNITS.bricks, quantity: Math.round(area * rules.bricks), rate: library.bricks, total: 0 },
-          { id: '9', name: 'Tiles', category: MATERIAL_CATEGORIES.FINISHING, unit: MATERIAL_UNITS.tiles, quantity: Math.round(area * rules.tiles), rate: library.tiles, total: 0 },
-          { id: '10', name: 'Paint', category: MATERIAL_CATEGORIES.FINISHING, unit: MATERIAL_UNITS.paint, quantity: Math.round(area * rules.paint), rate: library.paint, total: 0 },
-          { id: '11', name: 'Putty', category: MATERIAL_CATEGORIES.FINISHING, unit: MATERIAL_UNITS.putty, quantity: Math.round(area * rules.putty), rate: library.putty, total: 0 },
-          { id: '12', name: 'Electrical Conduit', category: MATERIAL_CATEGORIES.ELECTRICAL, unit: MATERIAL_UNITS.electrical, quantity: Math.round(area * rules.electrical), rate: library.electrical, total: 0 },
-          { id: '13', name: 'Plumbing Pipes', category: MATERIAL_CATEGORIES.PLUMBING, unit: MATERIAL_UNITS.plumbing, quantity: Math.round(area * rules.plumbing), rate: library.plumbing, total: 0 },
-          { id: '14', name: 'Doors', category: 'Woodwork', unit: MATERIAL_UNITS.doors, quantity: Math.ceil(area * rules.doors), rate: library.doors, total: 0 },
-          { id: '15', name: 'Windows', category: 'Fabrication', unit: MATERIAL_UNITS.windows, quantity: Math.ceil(area * rules.windows), rate: library.windows, total: 0 },
-        ];
-
-        return materials.map(m => ({ ...m, total: m.quantity * m.rate }));
-      }
     }),
     {
       name: 'velon-estimates-storage',
+      partialize: (state) => ({
+        estimates: state.estimates,
+        currentEstimate: state.currentEstimate,
+        rateLibrary: state.rateLibrary,
+        customMaterials: state.customMaterials,
+        rateMode: state.rateMode,
+        rateCity: state.rateCity,
+        live: state.live,
+        rateHistory: state.rateHistory,
+      }),
     }
   )
 );

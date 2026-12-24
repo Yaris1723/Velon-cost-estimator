@@ -7,7 +7,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 
 export default function LoginPage() {
@@ -17,32 +17,22 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
 
-    // Simulate network delay
-    setTimeout(() => {
-      const success = login(email, password);
-      if (success) {
-        const currentUser = useAuthStore.getState().user;
-        toast.success(`Welcome back, ${currentUser?.name || "User"}!`);
-        router.push("/");
-      } else {
-        toast.error("Invalid email or password");
-      }
-      setIsLoading(false);
-    }, 800);
-  };
-
-  const handleDemoFill = () => {
-    setEmail("admin@velon.com");
-    setPassword("admin123");
-    toast.info("Demo credentials pre-filled!");
+    const success = await login(email, password);
+    setIsLoading(false);
+    if (success) {
+      toast.success(`Welcome back, ${useAuthStore.getState().user?.name || "User"}!`);
+      router.push("/");
+    } else {
+      toast.error("Invalid email or password");
+    }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-950 relative overflow-hidden font-sans">
+    <div className="min-h-screen flex items-center justify-center p-4 bg-slate-950 relative overflow-hidden font-sans">
       {/* Background blobs for premium glassmorphic depth */}
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-gold/10 rounded-full blur-[100px] animate-pulse pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-navy/40 rounded-full blur-[120px] pointer-events-none" />
@@ -62,7 +52,7 @@ export default function LoginPage() {
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="px-8 pb-4">
+        <CardContent className="px-6 sm:px-8 pb-8">
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-2">
               <Label htmlFor="email" className="text-xs font-bold uppercase tracking-wider text-white/50">
@@ -73,7 +63,8 @@ export default function LoginPage() {
                 <Input
                   id="email"
                   type="email"
-                  placeholder="admin@velon.com"
+                  placeholder="you@example.com"
+                  autoComplete="username"
                   required
                   className="pl-10 h-12 bg-white/5 border-white/10 rounded-xl focus:border-gold focus:ring-1 focus:ring-gold/30 text-white placeholder:text-white/20 transition-all"
                   value={email}
@@ -91,6 +82,7 @@ export default function LoginPage() {
                 <Input
                   id="password"
                   type="password"
+                  autoComplete="current-password"
                   placeholder="••••••••"
                   required
                   className="pl-10 h-12 bg-white/5 border-white/10 rounded-xl focus:border-gold focus:ring-1 focus:ring-gold/30 text-white placeholder:text-white/20 transition-all"
@@ -111,17 +103,6 @@ export default function LoginPage() {
           </form>
         </CardContent>
 
-        <CardFooter className="px-8 pb-8 flex flex-col space-y-4">
-          <div className="w-full h-px bg-white/10" />
-          
-          <div 
-            onClick={handleDemoFill}
-            className="w-full p-4 bg-white/5 border border-white/5 hover:border-gold/30 rounded-2xl cursor-pointer transition-all hover:bg-white/10 text-center"
-          >
-            <p className="text-xs text-white/40 mb-1">Click here to auto-fill credentials</p>
-            <p className="text-sm font-bold text-gold">admin@velon.com / admin123</p>
-          </div>
-        </CardFooter>
       </Card>
     </div>
   );

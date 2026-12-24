@@ -12,7 +12,6 @@ import {
   Trash2, 
   Eye, 
   TrendingUp, 
-  Users, 
   CheckCircle2,
   Calendar
 } from "lucide-react";
@@ -20,7 +19,8 @@ import { useEstimateStore } from "@/store/useEstimateStore";
 import { useAuthStore } from "@/store/useAuthStore";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
+import { getExpenses, getProfit, getProposalValue, isLabourMissing } from "@/lib/estimate";
+import { cn, formatINR } from "@/lib/utils";
 import {
   Table,
   TableBody,
@@ -43,18 +43,14 @@ import { toast } from "sonner";
 export default function Dashboard() {
   const router = useRouter();
   const { estimates, duplicateEstimate, deleteEstimate, clearAllData, updateEstimateStatus } = useEstimateStore();
+  const user = useAuthStore((state) => state.user);
   const [search, setSearch] = useState("");
 
-  const handleResetData = () => {
+  const handleResetData = async () => {
     const password = prompt("Warning: This will permanently delete all estimates and custom rates. Enter admin password to confirm:");
     if (password === null) return; // Cancelled
 
-    // Find the admin user password dynamically
-    const registeredUsers = useAuthStore.getState().registeredUsers;
-    const adminUser = registeredUsers.find(u => u.role === "admin");
-    const adminPassword = adminUser ? adminUser.password : "admin123";
-
-    if (password === adminPassword) {
+    if (await useAuthStore.getState().verifyAdminPassword(password)) {
       clearAllData();
       toast.success("All dashboard data has been reset successfully.");
     } else {
@@ -62,21 +58,11 @@ export default function Dashboard() {
     }
   };
 
-  // Seeding useEffect removed to allow clean slate dashboard
-
   const filteredEstimates = estimates.filter(e => 
     e.details.clientName.toLowerCase().includes(search.toLowerCase()) ||
     e.details.projectName.toLowerCase().includes(search.toLowerCase()) ||
     e.details.location.toLowerCase().includes(search.toLowerCase())
   );
-
-  const getProposalValue = (e: any) => {
-    return Math.round(e.details.sqFtRate ? (e.details.builtUpArea * e.details.sqFtRate) : e.summary.grandTotal);
-  };
-
-  const getProjectProfit = (e: any) => {
-    return Math.round(getProposalValue(e) - e.summary.grandTotal);
-  };
 
   const totalProposalValue = Math.round(estimates.reduce((sum, e) => sum + getProposalValue(e), 0));
   const generatedRevenue = Math.round(estimates
@@ -84,37 +70,37 @@ export default function Dashboard() {
     .reduce((sum, e) => sum + getProposalValue(e), 0));
   const totalProfitEarned = Math.round(estimates
     .filter(e => e.status === "approved")
-    .reduce((sum, e) => sum + getProjectProfit(e), 0));
+    .reduce((sum, e) => sum + getProfit(e), 0));
   const activeProjectsCount = estimates.filter(e => e.status === "approved" || e.status === "on_hold").length;
 
   const stats = [
     { name: "Total Estimates", value: String(estimates.length).padStart(2, '0'), icon: FileText, color: "text-blue-600", borderColor: "border-t-blue-500/80" },
-    { name: "Proposal Value (INR)", value: `₹${totalProposalValue.toLocaleString()}`, icon: TrendingUp, color: "text-orange-500", borderColor: "border-t-amber-500/80" },
-    { name: "Revenue Earned (INR)", value: `₹${generatedRevenue.toLocaleString()}`, icon: TrendingUp, color: "text-green-600", borderColor: "border-t-emerald-500/80" },
-    { name: "Profit Earned (INR)", value: `₹${totalProfitEarned.toLocaleString()}`, icon: TrendingUp, color: "text-emerald-600", borderColor: "border-t-gold" },
+    { name: "Proposal Value (INR)", value: formatINR(totalProposalValue), icon: TrendingUp, color: "text-orange-500", borderColor: "border-t-amber-500/80" },
+    { name: "Revenue Earned (INR)", value: formatINR(generatedRevenue), icon: TrendingUp, color: "text-green-600", borderColor: "border-t-emerald-500/80" },
+    { name: "Profit Earned (INR)", value: formatINR(totalProfitEarned), icon: TrendingUp, color: "text-emerald-600", borderColor: "border-t-gold" },
     { name: "Active Projects", value: String(activeProjectsCount).padStart(2, '0'), icon: CheckCircle2, color: "text-gold", borderColor: "border-t-teal-500/80" },
   ];
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500">
       {/* Premium Welcome Banner */}
-      <div className="bg-gradient-to-r from-navy via-navy/95 to-slate-900 text-white rounded-3xl p-8 relative overflow-hidden shadow-lg border border-white/5">
+      <div className="bg-gradient-to-r from-navy via-navy/95 to-slate-900 text-white rounded-3xl p-5 sm:p-8 relative overflow-hidden shadow-lg border border-white/5">
         <div className="absolute right-0 top-0 w-80 h-80 bg-gold/5 rounded-full -mr-20 -mt-20 blur-2xl" />
         <div className="absolute left-1/3 bottom-0 w-64 h-64 bg-blue-500/5 rounded-full blur-3xl" />
         
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div>
             <span className="text-[10px] bg-gold/20 text-gold uppercase tracking-widest font-black px-3 py-1 rounded-full border border-gold/20">
-              Administrator Portal
+              Cost Estimator
             </span>
             <h1 className="text-3xl font-black mt-3 text-white tracking-tight">
-              Welcome back, Admin
+              Welcome back, {user?.name.split(" ")[0] || "Admin"}
             </h1>
             <p className="text-white/60 mt-1.5 max-w-xl text-sm leading-relaxed">
-              Manage construction estimates, track project metrics, verify material BOQs, and analyze profit margins in real-time.
+              Manage construction estimates, track project metrics, check material BOQs and see projected profit.
             </p>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-3">
             {estimates.length > 0 && (
               <Button 
                 variant="outline" 
@@ -134,7 +120,7 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-6">
         {stats.map((stat) => (
           <Card key={stat.name} className={cn("border-none border-t-4 shadow-sm premium-shadow overflow-hidden group hover:scale-[1.02] transition-transform bg-white", stat.borderColor)}>
             <CardContent className="p-6">
@@ -142,23 +128,22 @@ export default function Dashboard() {
                 <div className={`p-3 rounded-2xl bg-slate-50 group-hover:bg-gold/10 transition-colors`}>
                   <stat.icon className={`w-6 h-6 ${stat.color}`} />
                 </div>
-                <Badge variant="secondary" className="bg-slate-100 text-slate-500 text-[10px] font-bold">+12%</Badge>
               </div>
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{stat.name}</p>
-              <h3 className="text-2xl font-black text-navy mt-1 tracking-tight truncate" title={stat.value}>{stat.value}</h3>
+              <h3 className="text-xl font-black text-navy mt-1 tracking-tight truncate" title={stat.value}>{stat.value}</h3>
             </CardContent>
           </Card>
         ))}
       </div>
 
       <Card className="border-none shadow-sm premium-shadow">
-        <CardHeader className="flex flex-row items-center justify-between pb-2 border-b border-slate-50 mb-4 px-8 pt-8">
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-50 mb-4 px-5 sm:px-8 pt-4">
           <CardTitle className="text-xl font-bold flex items-center gap-2">
             Estimates
             <Badge variant="outline" className="ml-2 font-normal">{filteredEstimates.length}</Badge>
           </CardTitle>
-          <div className="flex items-center gap-4">
-            <div className="relative w-72">
+          <div className="w-full sm:w-72">
+            <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <Input 
                 placeholder="Search projects, clients..." 
@@ -169,7 +154,7 @@ export default function Dashboard() {
             </div>
           </div>
         </CardHeader>
-        <CardContent className="px-6 pb-8">
+        <CardContent className="px-3 sm:px-6 pb-8">
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
@@ -201,10 +186,11 @@ export default function Dashboard() {
                       </TableCell>
                       <TableCell className="font-medium text-slate-700">{estimate.details.clientName}</TableCell>
                       <TableCell className="text-slate-500" suppressHydrationWarning>{format(new Date(estimate.details.date), "MMM d, yyyy")}</TableCell>
-                      <TableCell className="font-bold text-navy">₹{getProposalValue(estimate).toLocaleString()}</TableCell>
-                      <TableCell className="font-semibold text-slate-600">₹{estimate.summary.grandTotal.toLocaleString()}</TableCell>
-                      <TableCell className={cn("font-bold", getProjectProfit(estimate) >= 0 ? "text-emerald-600" : "text-rose-600")}>
-                        ₹{getProjectProfit(estimate).toLocaleString()}
+                      <TableCell className="font-bold text-navy">{formatINR(getProposalValue(estimate))}</TableCell>
+                      <TableCell className="font-semibold text-slate-600">{formatINR(getExpenses(estimate))}</TableCell>
+                      <TableCell className={cn("font-bold", getProfit(estimate) >= 0 ? "text-emerald-600" : "text-rose-600")}>
+                        {formatINR(getProfit(estimate))}
+                        {isLabourMissing(estimate) && <span className="block text-xs font-medium text-amber-700">Labour not entered</span>}
                       </TableCell>
                       <TableCell>
                         <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
@@ -298,7 +284,7 @@ export default function Dashboard() {
                   ))
                 ) : (
                   <TableRow>
-                    <TableCell colSpan={6} className="h-64 text-center">
+                    <TableCell colSpan={8} className="h-64 text-center">
                       <div className="flex flex-col items-center justify-center space-y-3 opacity-40">
                         <FileText className="w-12 h-12" />
                         <p className="text-lg font-medium">No estimates found</p>
