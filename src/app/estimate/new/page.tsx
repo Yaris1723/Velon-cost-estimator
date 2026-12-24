@@ -46,7 +46,7 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { jsPDF } from "jspdf";
-import "jspdf-autotable";
+import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
 import {
   Dialog,
@@ -181,18 +181,6 @@ function NewEstimateForm() {
     }
   }, [tabParam]);
 
-  // Auto-calculate quantities when details change (skip if loading initial edit data)
-  useEffect(() => {
-    if (editId && !isDataLoaded) {
-      return;
-    }
-    if (details.builtUpArea > 0) {
-      const initialMaterials = calculateQuantities(details);
-      setMaterials(initialMaterials);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [details.builtUpArea, details.projectType, editId, isDataLoaded]);
-
   // Calculate totals whenever materials or summary factors change
   useEffect(() => {
     const matTotal = materials.reduce((sum, item) => sum + (item.quantity * item.rate), 0);
@@ -216,7 +204,14 @@ function NewEstimateForm() {
     } else if (field === 'sqFtRate') {
       sanitizedValue = value === "" ? 0 : Math.max(0, Number(value));
     }
-    setDetails(prev => ({ ...prev, [field]: sanitizedValue }));
+    const nextDetails = { ...details, [field]: sanitizedValue } as ProjectDetails;
+    setDetails(nextDetails);
+
+    // Recalculate only when the user changes a sizing input, so reopening a
+    // saved estimate keeps its edited quantities, rates and added materials.
+    if ((field === 'builtUpArea' || field === 'projectType') && nextDetails.builtUpArea > 0) {
+      setMaterials(calculateQuantities(nextDetails));
+    }
   };
 
   const handleMaterialChange = (id: string, field: 'quantity' | 'rate' | 'category' | 'name', value: string | number) => {
@@ -326,7 +321,7 @@ function NewEstimateForm() {
 
     // Items Table
     const tableData = materials.map(m => [m.name, m.category, m.quantity, m.unit, m.rate, m.total.toLocaleString()]);
-    doc.autoTable({
+    autoTable(doc, {
       startY: 70,
       head: [['Material', 'Category', 'Qty', 'Unit', 'Rate (INR)', 'Amount (INR)']],
       body: tableData,
