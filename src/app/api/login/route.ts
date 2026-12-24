@@ -10,7 +10,8 @@ const FAILED_DELAY_MS = 1000;
  * to the password saved in the browser.
  */
 export async function POST(request: NextRequest) {
-  const expected = process.env.ADMIN_PASSWORD;
+  // Vercel secrets cannot be renamed, so the spelling already saved there also works.
+  const expected = process.env.ADMIN_PASSWORD || process.env.Admin_Password;
   if (!expected) return Response.json({ configured: false, ok: false });
 
   const body: unknown = await request.json().catch(() => null);
