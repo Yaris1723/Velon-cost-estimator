@@ -16,7 +16,8 @@ A premium internal web application for construction cost estimation, material qu
 ## Notes
 
 - Floor and foundation adjustments are planning assumptions in `src/lib/estimate.ts`. Have a structural engineer review them.
-- Accounts and estimates are stored in the browser only. Sign-in keeps casual users out but is not server security. Use **Account Settings > Backup** often.
+- The main admin password is read from the `ADMIN_PASSWORD` environment variable (`/api/login`). Redeploy after changing it. Without it, the app uses a starter password saved per browser.
+- Staff accounts and estimates are stored in the browser only. Sign-in keeps casual users out but is not server security. Use **Account Settings > Backup** often.
 
 ## Tech Stack
 

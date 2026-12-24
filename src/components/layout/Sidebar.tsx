@@ -241,6 +241,7 @@ export default function Sidebar({ onCloseMobile }: SidebarProps) {
                         <Input
                           id="profile-email"
                           type="email"
+                          disabled={user?.managed}
                           className="h-11 bg-white/5 border-white/10 rounded-xl focus:border-gold focus:ring-1 focus:ring-gold/30 text-white placeholder:text-white/20 transition-all w-full px-3"
                           value={emailInput}
                           onChange={(e) => setEmailInput(e.target.value)}
@@ -265,10 +266,16 @@ export default function Sidebar({ onCloseMobile }: SidebarProps) {
 
                     <BackupControls />
 
-                    <details className="pt-4 border-t border-white/10 text-left">
+                    {user?.managed ? (
+                      <p className="pt-4 border-t border-white/10 text-left text-xs text-white/60">
+                        The main password is the same on every device. Change it in Vercel: Settings, Environment Variables, ADMIN_PASSWORD, then redeploy.
+                      </p>
+                    ) : (
+                      <details className="pt-4 border-t border-white/10 text-left">
                       <summary className="text-sm font-bold text-white cursor-pointer">Change password</summary>
                       <div className="pt-3"><ChangePasswordForm /></div>
                     </details>
+                    )}
 
                     <div className="pt-4 border-t border-white/10 mt-2">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-rose-500 mb-1">Danger Zone</h4>

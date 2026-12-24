@@ -14,6 +14,8 @@ export interface User {
   email: string;
   role: 'admin' | 'user';
   mustChangePassword?: boolean;
+  /** Password is kept in Vercel, the same on every device. */
+  managed?: boolean;
 }
 
 export interface RegisteredUser {
@@ -21,6 +23,7 @@ export interface RegisteredUser {
   email: string;
   password: string;
   role: 'admin' | 'user';
+  managed?: boolean;
 }
 
 interface AuthStore {
@@ -29,7 +32,7 @@ interface AuthStore {
   registeredUsers: RegisteredUser[];
   
   // Actions
-  login: (email: string, password: string) => Promise<boolean>;
+  login: (email: string, password: string) => Promise<{ success: boolean; message: string }>;
   logout: () => void;
   updateProfile: (email: string, name: string) => void;
   createUserAccount: (user: Omit<RegisteredUser, 'role'>) => Promise<{ success: boolean; message: string }>;
@@ -47,6 +50,21 @@ const INITIAL_USERS: RegisteredUser[] = [
   }
 ];
 
+async function checkAdminPassword(password: string): Promise<'ok' | 'wrong' | 'not-configured' | 'error'> {
+  try {
+    const response = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    if (!response.ok) return 'error';
+    const { configured, ok } = await response.json();
+    return !configured ? 'not-configured' : ok ? 'ok' : 'wrong';
+  } catch {
+    return 'error';
+  }
+}
+
 export const useAuthStore = create<AuthStore>()(
   persist(
     (set, get) => ({
@@ -55,10 +73,35 @@ export const useAuthStore = create<AuthStore>()(
       registeredUsers: INITIAL_USERS,
 
       login: async (email, password) => {
-        const found = get().registeredUsers.find(
-          (u) => u.email.toLowerCase() === email.trim().toLowerCase()
-        );
-        if (!found || !(await verifyPassword(password, found.password))) return false;
+        const name = email.trim().toLowerCase();
+        const wrong = { success: false, message: "Invalid email or password" };
+
+        if (name === ADMIN_EMAIL) {
+          const check = await checkAdminPassword(password);
+          if (check === 'error') return { success: false, message: "Could not reach the server. Please try again." };
+          if (check === 'wrong') return wrong;
+          if (check === 'ok') {
+            set((state) => {
+              const existing = state.registeredUsers.find((u) => u.email.toLowerCase() === ADMIN_EMAIL);
+              const admin: RegisteredUser = {
+                name: existing?.name ?? INITIAL_USERS[0].name,
+                email: ADMIN_EMAIL,
+                password: '',
+                role: 'admin',
+                managed: true,
+              };
+              return {
+                isAuthenticated: true,
+                user: { name: admin.name, email: admin.email, role: admin.role, managed: true },
+                registeredUsers: [admin, ...state.registeredUsers.filter((u) => u !== existing)],
+              };
+            });
+            return { success: true, message: "" };
+          }
+        }
+
+        const found = get().registeredUsers.find((u) => u.email.toLowerCase() === name);
+        if (!found || found.managed || !(await verifyPassword(password, found.password))) return wrong;
 
         const stored = isHashed(found.password) ? found.password : await hashPassword(password);
         set((state) => ({
@@ -73,13 +116,14 @@ export const useAuthStore = create<AuthStore>()(
             u.email === found.email ? { ...u, password: stored } : u
           ),
         }));
-        return true;
+        return { success: true, message: "" };
       },
 
       changePassword: async (current, next) => {
         const { user, registeredUsers } = get();
         const account = registeredUsers.find((u) => u.email === user?.email);
         if (!user || !account) return { success: false, message: "Please sign in again." };
+        if (account.managed) return { success: false, message: "Change this password in Vercel." };
         if (!(await verifyPassword(current, account.password))) {
           return { success: false, message: "The current password is wrong." };
         }
@@ -96,7 +140,8 @@ export const useAuthStore = create<AuthStore>()(
 
       verifyAdminPassword: async (password) => {
         for (const u of get().registeredUsers) {
-          if (u.role === 'admin' && (await verifyPassword(password, u.password))) return true;
+          if (u.role !== 'admin') continue;
+          if (u.managed ? (await checkAdminPassword(password)) === 'ok' : await verifyPassword(password, u.password)) return true;
         }
         return false;
       },
@@ -109,6 +154,7 @@ export const useAuthStore = create<AuthStore>()(
       updateProfile: (email, name) => set((state) => {
         if (!state.user) return {};
         const oldEmail = state.user.email;
+        if (state.user.managed) email = ADMIN_EMAIL;
         return {
           user: { ...state.user, email, name },
           registeredUsers: state.registeredUsers.map((u) =>
@@ -148,16 +194,20 @@ export const useAuthStore = create<AuthStore>()(
     }),
     {
       name: 'velon-auth-storage',
-      version: 1,
+      version: 2,
       // Browsers used before the login name changed: rename the account, keep its password.
       migrate: (persisted) => {
-        const state = persisted as Pick<AuthStore, 'isAuthenticated' | 'user' | 'registeredUsers'>;
+        // Sign in once more, so the shared admin password is checked.
+        const state = {
+          ...(persisted as Pick<AuthStore, 'registeredUsers'>),
+          isAuthenticated: false,
+          user: null,
+        };
         if (state.registeredUsers.some((u) => u.email.toLowerCase() === ADMIN_EMAIL)) return state as AuthStore;
         const rename = <T extends { email: string }>(u: T): T =>
           u.email.toLowerCase() === OLD_ADMIN_EMAIL ? { ...u, email: ADMIN_EMAIL } : u;
         return {
           ...state,
-          user: state.user && rename(state.user),
           registeredUsers: state.registeredUsers.map(rename),
         } as AuthStore;
       },

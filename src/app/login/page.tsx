@@ -20,13 +20,13 @@ export default function LoginPage() {
     e.preventDefault();
     setIsLoading(true);
 
-    const success = await login(email, password);
+    const { success, message } = await login(email, password);
     setIsLoading(false);
     if (success) {
       toast.success(`Welcome back, ${useAuthStore.getState().user?.name || "User"}!`);
       router.push("/");
     } else {
-      toast.error("Invalid email or password");
+      toast.error(message);
     }
   };
 
