@@ -48,7 +48,7 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 
   --color-gold: oklch(0.7 0.15 80);
-  --color-navy: oklch(0.2 0.05 260);
+  --color-navy: #052250; /* logo navy */
   --color-copper: oklch(0.6 0.12 40);
 }
 
@@ -59,7 +59,7 @@
   --card-foreground: oklch(0.15 0.02 260);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.15 0.02 260);
-  --primary: oklch(0.2 0.05 260); /* Deep Navy */
+  --primary: #052250;
   --primary-foreground: oklch(0.98 0.01 260);
   --secondary: oklch(0.95 0.01 260); /* Light Grey */
   --secondary-foreground: oklch(0.2 0.05 260);

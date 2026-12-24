@@ -28,7 +28,8 @@ import {
   buildMaterials, computeSummary, floorsLabel, getExpenses, getProfit, getProposalValue, isExtension,
   isLabourMissing, materialKey, packageLabel, projectTypeLabel, type CostInputs,
 } from "@/lib/estimate";
-import { buildClientQuote, buildInternalReport, exportExcel, fileBase } from "@/lib/exports";
+import { buildClientQuote, buildInternalReport, exportExcel, fileBase, loadPdfLogo } from "@/lib/exports";
+import BrandMark from "@/components/BrandMark";
 import OptionSelect from "@/components/OptionSelect";
 import RateModeToggle from "@/components/RateModeToggle";
 import { format } from "date-fns";
@@ -196,6 +197,11 @@ function NewEstimateForm() {
     }
   }, [editId, estimates, isDataLoaded]);
 
+  // Loaded early so the print window opens straight from the click.
+  useEffect(() => {
+    void loadPdfLogo();
+  }, []);
+
   // Set active tab if tab param is present
   useEffect(() => {
     if (tabParam) {
@@ -348,14 +354,15 @@ function NewEstimateForm() {
     router.push("/");
   };
 
-  const downloadPDF = (kind: "client" | "internal") => {
-    const doc = kind === "client" ? buildClientQuote(estimate) : buildInternalReport(estimate);
+  const downloadPDF = async (kind: "client" | "internal") => {
+    const logo = await loadPdfLogo();
+    const doc = kind === "client" ? buildClientQuote(estimate, logo) : buildInternalReport(estimate, logo);
     doc.save(`${fileBase(estimate)}_${kind === "client" ? "Estimate" : "Internal_Report"}.pdf`);
     toast.success("PDF downloaded");
   };
 
-  const printClientQuote = () => {
-    const doc = buildClientQuote(estimate);
+  const printClientQuote = async () => {
+    const doc = buildClientQuote(estimate, await loadPdfLogo());
     doc.autoPrint();
     if (!window.open(String(doc.output("bloburl")), "_blank")) {
       toast.error("Allow pop-ups for this site to print.");
@@ -876,9 +883,7 @@ function NewEstimateForm() {
                     <div className="absolute right-0 top-0 w-64 h-64 bg-white/5 rounded-full -mr-32 -mt-32" />
                     <div className="relative z-10">
                       <div className="flex items-center gap-3 mb-6">
-                        <div className="p-2 bg-gold rounded-lg shadow-lg">
-                          <HardHat className="text-navy w-6 h-6" />
-                        </div>
+                        <BrandMark className="w-14 h-14" />
                         <h2 className="text-2xl font-bold tracking-tight">Velon Constructions</h2>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">

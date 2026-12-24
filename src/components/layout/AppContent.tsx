@@ -4,10 +4,12 @@ import React, { useEffect, useState, useSyncExternalStore, Suspense } from "reac
 import { STARTER_PASSWORD, useAuthStore } from "@/store/useAuthStore";
 import Sidebar from "@/components/layout/Sidebar";
 import LoginPage from "@/app/login/page";
+import AuthScreen from "@/components/AuthScreen";
+import BrandMark from "@/components/BrandMark";
 import ChangePasswordForm from "@/components/ChangePasswordForm";
 import { useEstimateStore } from "@/store/useEstimateStore";
 import { usePathname, useRouter } from "next/navigation";
-import { Menu, HardHat } from "lucide-react";
+import { Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 const subscribe = () => () => {};
@@ -66,7 +68,7 @@ export default function AppContent({ children }: { children: React.ReactNode }) 
 
   if (!isMounted) {
     // Render blank background during server-to-client hydration to prevent flashes
-    return <div className="min-h-screen bg-slate-950" />;
+    return <div className="min-h-screen bg-[#fbf7ee]" />;
   }
 
   // If not authenticated, render LoginPage directly (route guard will redirect URL next frame)
@@ -76,18 +78,12 @@ export default function AppContent({ children }: { children: React.ReactNode }) 
 
   if (mustChangePassword) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950 p-4">
-        <div className="w-full max-w-md bg-white/5 border border-white/10 rounded-3xl p-6 sm:p-8 text-white">
-          <h1 className="text-2xl font-bold">Set your own password</h1>
-          <p className="text-sm text-white/60 mt-2 mb-6">
-            The starter password is not safe to keep. Choose a new one to open the estimator.
-          </p>
-          <ChangePasswordForm />
-          <button type="button" onClick={logout} className="w-full mt-4 text-sm text-white/60 hover:text-white">
-            Sign out
-          </button>
-        </div>
-      </div>
+      <AuthScreen title="Set your own password" subtitle="The starter password is not safe to keep. Choose a new one to continue.">
+        <ChangePasswordForm tone="light" />
+        <button type="button" onClick={logout} className="w-full mt-4 h-11 text-sm font-medium text-slate-600 hover:text-navy">
+          Sign out
+        </button>
+      </AuthScreen>
     );
   }
 
@@ -110,9 +106,7 @@ export default function AppContent({ children }: { children: React.ReactNode }) 
             <Menu className="w-6 h-6" />
           </Button>
           <div className="flex items-center gap-2">
-            <div className="p-1.5 bg-gold rounded-md">
-              <HardHat className="w-5 h-5 text-navy" />
-            </div>
+            <BrandMark className="w-9 h-9 rounded-lg" />
             <span className="font-bold tracking-tight">Velon Cost Estimator</span>
           </div>
         </div>

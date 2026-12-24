@@ -6,11 +6,12 @@ import {
   floorsLabel, getExpenses, getProfit, getProposalValue, isExtension, isLabourMissing, packageLabel, projectTypeLabel,
 } from "@/lib/estimate";
 import { formatNumber } from "@/lib/utils";
+import markImage from "@/assets/velon-mark.png";
 
 type Exportable = Pick<Estimate, "details" | "materials" | "summary">;
 
-const NAVY: [number, number, number] = [10, 25, 47];
-const GOLD: [number, number, number] = [197, 160, 89];
+const NAVY: [number, number, number] = [3, 36, 87];
+const GOLD: [number, number, number] = [201, 146, 30];
 const MARGIN = 15;
 const RIGHT = 210 - MARGIN;
 
@@ -28,13 +29,42 @@ export const fileBase = (e: Exportable) =>
 const lastY = (doc: jsPDF) =>
   (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
 
-function startDocument(e: Exportable, title: string) {
+let logoPromise: Promise<string | null> | undefined;
+
+/** Logo as a data URL. Null when it cannot load; the PDF then has no logo. */
+export function loadPdfLogo() {
+  logoPromise ??= fetch(markImage.src)
+    .then((response) => {
+      if (!response.ok) throw new Error("Logo not available");
+      return response.blob();
+    })
+    .then(
+      (blob) =>
+        new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(blob);
+        })
+    )
+    .catch(() => {
+      logoPromise = undefined;
+      return null;
+    });
+  return logoPromise;
+}
+
+function startDocument(e: Exportable, title: string, logo: string | null) {
   const { details: d } = e;
   const doc = new jsPDF();
-  doc.setTextColor(...NAVY).setFont("helvetica", "bold").setFontSize(20);
-  doc.text("VELON CONSTRUCTIONS", MARGIN, 20);
-  doc.setFont("helvetica", "normal").setFontSize(9).setTextColor(90);
-  doc.text("Dream  •  Build  •  Deliver", MARGIN, 26);
+  if (logo) doc.addImage(logo, "PNG", MARGIN, 9, 19, 19, undefined, "FAST");
+  const textX = logo ? MARGIN + 23 : MARGIN;
+  doc.setTextColor(...NAVY).setFont("helvetica", "bold").setFontSize(18);
+  doc.text("VELON", textX, 17, { charSpace: 1.2 });
+  doc.setTextColor(...GOLD).setFontSize(9).text("CONSTRUCTIONS", textX, 22, { charSpace: 0.6 });
+  doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(90);
+  doc.text("Dream  •  Build  •  Deliver", textX, 27);
+  doc.setFontSize(9);
   doc.text("8489964715", RIGHT, 18, { align: "right" });
   doc.text("velonconstructions@gmail.com", RIGHT, 23, { align: "right" });
   doc.setDrawColor(...GOLD).setLineWidth(0.6).line(MARGIN, 31, RIGHT, 31);
@@ -84,9 +114,9 @@ function addTotals(doc: jsPDF, rows: [string, string][], boldRows: number[], sta
 }
 
 /** Safe to send to a client: no rates, costs or profit. */
-export function buildClientQuote(e: Exportable) {
+export function buildClientQuote(e: Exportable, logo: string | null) {
   const { details: d, materials } = e;
-  const doc = startDocument(e, "Construction Estimate");
+  const doc = startDocument(e, "Construction Estimate", logo);
 
   const price: [string, string][] = d.sqFtRate
     ? [
@@ -144,8 +174,8 @@ function expenseRows({ details, summary: s }: Exportable): [string, number][] {
 }
 
 /** For Velon only: rates, expenses and profit. */
-export function buildInternalReport(e: Exportable) {
-  const doc = startDocument(e, "Internal Cost Report - do not send to client");
+export function buildInternalReport(e: Exportable, logo: string | null) {
+  const doc = startDocument(e, "Internal Cost Report - do not send to client", logo);
   autoTable(doc, {
     startY: lastY(doc) + 5,
     head: [["Material", "Category", "Qty", "Unit", "Rate (Rs.)", "Amount (Rs.)"]],

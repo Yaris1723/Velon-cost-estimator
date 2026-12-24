@@ -10,7 +10,6 @@ import {
   Settings, 
   History,
   TrendingUp,
-  HardHat,
   LogOut,
   X,
   Plus,
@@ -19,6 +18,7 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useEstimateStore } from "@/store/useEstimateStore";
+import BrandMark from "@/components/BrandMark";
 import BackupControls from "@/components/BackupControls";
 import ChangePasswordForm from "@/components/ChangePasswordForm";
 import { toast } from "sonner";
@@ -125,9 +125,7 @@ export default function Sidebar({ onCloseMobile }: SidebarProps) {
     <div className="flex flex-col h-full w-full bg-navy text-white border-r border-navy/20">
       <div className="p-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-gold rounded-lg">
-            <HardHat className="w-6 h-6 text-navy" />
-          </div>
+          <BrandMark className="w-12 h-12" />
           <div>
             <h1 className="text-xl font-bold tracking-tight">Velon</h1>
             <p className="text-[10px] text-gold uppercase tracking-widest font-semibold">Constructions</p>

@@ -2,12 +2,11 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { HardHat, Lock, Mail, ArrowRight } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import AuthScreen from "@/components/AuthScreen";
 import { toast } from "sonner";
 
 export default function LoginPage() {
@@ -32,78 +31,36 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-slate-950 relative overflow-hidden font-sans">
-      {/* Background blobs for premium glassmorphic depth */}
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-gold/10 rounded-full blur-[100px] animate-pulse pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-navy/40 rounded-full blur-[120px] pointer-events-none" />
-
-      <Card className="w-full max-w-md border border-white/10 bg-white/5 backdrop-blur-xl text-white shadow-2xl rounded-3xl overflow-hidden animate-in fade-in zoom-in-95 duration-500">
-        <div className="h-2 bg-gradient-to-r from-navy via-gold to-navy" />
-        
-        <CardHeader className="space-y-2 text-center pt-8">
-          <div className="mx-auto w-14 h-14 bg-gold rounded-2xl flex items-center justify-center shadow-lg shadow-gold/20 mb-3 animate-bounce-slow">
-            <HardHat className="w-8 h-8 text-navy" />
-          </div>
-          <CardTitle className="text-3xl font-extrabold tracking-tight text-white">
-            Velon Constructions
-          </CardTitle>
-          <CardDescription className="text-white/60">
-            Internal Cost Estimator Portal
-          </CardDescription>
-        </CardHeader>
-
-        <CardContent className="px-6 sm:px-8 pb-8">
-          <form onSubmit={handleSubmit} className="space-y-5">
-            <div className="space-y-2">
-              <Label htmlFor="email" className="text-xs font-bold uppercase tracking-wider text-white/50">
-                Email Address
-              </Label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/40" />
-                <Input
-                  id="email"
-                  type="email"
-                  placeholder="you@example.com"
-                  autoComplete="username"
-                  required
-                  className="pl-10 h-12 bg-white/5 border-white/10 rounded-xl focus:border-gold focus:ring-1 focus:ring-gold/30 text-white placeholder:text-white/20 transition-all"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="password" className="text-xs font-bold uppercase tracking-wider text-white/50">
-                Password
-              </Label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/40" />
-                <Input
-                  id="password"
-                  type="password"
-                  autoComplete="current-password"
-                  placeholder="••••••••"
-                  required
-                  className="pl-10 h-12 bg-white/5 border-white/10 rounded-xl focus:border-gold focus:ring-1 focus:ring-gold/30 text-white placeholder:text-white/20 transition-all"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <Button
-              type="submit"
-              disabled={isLoading}
-              className="w-full h-12 bg-gold hover:bg-gold/90 text-navy font-bold rounded-xl shadow-lg transition-transform hover:scale-[1.01] active:scale-[0.99] gap-2 mt-4"
-            >
-              {isLoading ? "Signing in..." : "Access Portal"}
-              {!isLoading && <ArrowRight className="w-4 h-4" />}
-            </Button>
-          </form>
-        </CardContent>
-
-      </Card>
-    </div>
+    <AuthScreen title="Cost Estimator" subtitle="Sign in to continue">
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <div className="space-y-2">
+          <Label htmlFor="email" className="text-sm font-semibold text-navy">Email</Label>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="username"
+            required
+            className="h-12 px-4 bg-white border-slate-300 rounded-xl text-navy"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="password" className="text-sm font-semibold text-navy">Password</Label>
+          <Input
+            id="password"
+            type="password"
+            autoComplete="current-password"
+            required
+            className="h-12 px-4 bg-white border-slate-300 rounded-xl text-navy"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </div>
+        <Button type="submit" disabled={isLoading} className="w-full h-12 bg-navy hover:bg-navy/90 text-white text-base font-semibold rounded-xl">
+          {isLoading ? "Signing in..." : "Sign in"}
+        </Button>
+      </form>
+    </AuthScreen>
   );
 }
