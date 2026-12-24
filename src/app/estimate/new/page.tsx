@@ -771,7 +771,7 @@ function NewEstimateForm() {
                   </CardTitle>
                   <CardDescription className="mt-1">
                     {rateMode === "auto"
-                      ? `Live prices for ${rateCity}${details.ratesAppliedAt ? `, added ${format(new Date(details.ratesAppliedAt), "d MMM yyyy, h:mm a")}` : ""}. Locked prices are live; you can type the others.`
+                      ? `Live ${liveForCity?.region && liveForCity.region !== rateCity ? `${liveForCity.region} average prices (no separate list for ${rateCity})` : `prices for ${rateCity}`}${details.ratesAppliedAt ? `, added ${format(new Date(details.ratesAppliedAt), "d MMM yyyy, h:mm a")}` : ""}. Locked prices are live; you can type the others.`
                       : "Type your own price for each material."}
                   </CardDescription>
                   <div className="flex flex-wrap items-center gap-3 mt-4">

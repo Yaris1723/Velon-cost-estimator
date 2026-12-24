@@ -222,6 +222,11 @@ export default function MarketRates() {
           {!isAuto && "Manual: type your own prices below. They save when you leave the box."}
           {isAuto && liveForCity && (
             <p>
+              {liveForCity.region && liveForCity.region !== liveForCity.city && (
+                <span className="block mb-1 font-semibold text-navy">
+                  The source has no separate list for {liveForCity.city}, so these are {liveForCity.region} average prices.
+                </span>
+              )}
               Checked {format(new Date(liveForCity.fetchedAt), "d MMM yyyy, h:mm a")}. The source lists these as {liveForCity.sourceUpdated} prices.{" "}
               <a href={liveForCity.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-navy underline">
                 View source <ExternalLink className="w-3.5 h-3.5" />
