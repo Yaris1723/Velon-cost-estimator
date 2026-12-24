@@ -9,9 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
-import { format } from "date-fns";
 import { floorsLabel, getExpenses, getProfit, getProposalValue, isLabourMissing } from "@/lib/estimate";
-import { cn, formatINR } from "@/lib/utils";
+import { cn, formatDate, formatINR } from "@/lib/utils";
 
 function EstimatesListContent() {
   const router = useRouter();
@@ -112,7 +111,7 @@ function EstimatesListContent() {
                     </div>
                     <div className="flex items-center gap-2 text-xs text-slate-400" suppressHydrationWarning>
                       <Calendar className="w-3.5 h-3.5" />
-                      {format(new Date(estimate.details.date), "MMMM d, yyyy")}
+                      {formatDate(estimate.details.date, "d MMMM yyyy")}
                     </div>
                   </div>
 

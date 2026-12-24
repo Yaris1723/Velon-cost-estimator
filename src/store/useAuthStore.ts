@@ -34,7 +34,7 @@ interface AuthStore {
   // Actions
   login: (email: string, password: string) => Promise<{ success: boolean; message: string }>;
   logout: () => void;
-  updateProfile: (email: string, name: string) => void;
+  updateProfile: (email: string, name: string) => { success: boolean; message: string };
   createUserAccount: (user: Omit<RegisteredUser, 'role'>) => Promise<{ success: boolean; message: string }>;
   changePassword: (current: string, next: string) => Promise<{ success: boolean; message: string }>;
   verifyAdminPassword: (password: string) => Promise<boolean>;
@@ -151,24 +151,28 @@ export const useAuthStore = create<AuthStore>()(
         user: null,
       }),
 
-      updateProfile: (email, name) => set((state) => {
-        if (!state.user) return {};
-        const oldEmail = state.user.email;
-        if (state.user.managed) email = ADMIN_EMAIL;
-        return {
-          user: { ...state.user, email, name },
-          registeredUsers: state.registeredUsers.map((u) =>
-            u.email.toLowerCase() === oldEmail.toLowerCase()
-              ? { ...u, email, name }
-              : u
-          )
-        };
-      }),
+      updateProfile: (email, name) => {
+        const { user, registeredUsers } = get();
+        if (!user) return { success: false, message: "Please sign in again." };
+        const oldEmail = user.email.toLowerCase();
+        const newEmail = user.managed ? ADMIN_EMAIL : email.trim();
+        const taken =
+          newEmail.toLowerCase() !== oldEmail &&
+          (newEmail.toLowerCase() === ADMIN_EMAIL ||
+            registeredUsers.some((u) => u.email.toLowerCase() === newEmail.toLowerCase()));
+        if (taken) return { success: false, message: "Another account already uses this email." };
+        set({
+          user: { ...user, email: newEmail, name: name.trim() },
+          registeredUsers: registeredUsers.map((u) =>
+            u.email.toLowerCase() === oldEmail ? { ...u, email: newEmail, name: name.trim() } : u
+          ),
+        });
+        return { success: true, message: "Profile updated successfully!" };
+      },
 
       createUserAccount: async (newUser) => {
-        const exists = get().registeredUsers.some(
-          (u) => u.email.toLowerCase() === newUser.email.toLowerCase()
-        );
+        const email = newUser.email.trim().toLowerCase();
+        const exists = email === ADMIN_EMAIL || get().registeredUsers.some((u) => u.email.toLowerCase() === email);
         if (exists) {
           return { success: false, message: "User with this email already exists." };
         }

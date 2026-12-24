@@ -36,6 +36,19 @@ function useAutoRates(enabled: boolean) {
   }, [enabled, rateMode, rateCity]);
 }
 
+/** Picks up changes saved in another tab, so one tab never overwrites the other's work. */
+function useTabSync() {
+  useEffect(() => {
+    const stores = [useEstimateStore, useAuthStore];
+    const onStorage = (event: StorageEvent) => {
+      const changed = stores.find((store) => store.persist.getOptions().name === event.key);
+      if (changed && event.newValue) void changed.persist.rehydrate();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+}
+
 function useIsMounted() {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
@@ -51,6 +64,7 @@ export default function AppContent({ children }: { children: React.ReactNode }) 
   const logout = useAuthStore((state) => state.logout);
   const isMounted = useIsMounted();
   useAutoRates(isMounted && isAuthenticated);
+  useTabSync();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const pathname = usePathname();
   const router = useRouter();

@@ -20,7 +20,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getExpenses, getProfit, getProposalValue, isLabourMissing } from "@/lib/estimate";
-import { cn, formatINR } from "@/lib/utils";
+import { cn, formatDate, formatINR } from "@/lib/utils";
 import {
   Table,
   TableBody,
@@ -36,7 +36,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { format } from "date-fns";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 
@@ -185,7 +184,7 @@ export default function Dashboard() {
                         </div>
                       </TableCell>
                       <TableCell className="font-medium text-slate-700">{estimate.details.clientName}</TableCell>
-                      <TableCell className="text-slate-500" suppressHydrationWarning>{format(new Date(estimate.details.date), "MMM d, yyyy")}</TableCell>
+                      <TableCell className="text-slate-500" suppressHydrationWarning>{formatDate(estimate.details.date, "d MMM yyyy")}</TableCell>
                       <TableCell className="font-bold text-navy">{formatINR(getProposalValue(estimate))}</TableCell>
                       <TableCell className="font-semibold text-slate-600">{formatINR(getExpenses(estimate))}</TableCell>
                       <TableCell className={cn("font-bold", getProfit(estimate) >= 0 ? "text-emerald-600" : "text-rose-600")}>
@@ -271,8 +270,9 @@ export default function Dashboard() {
                             <DropdownMenuItem 
                               className="gap-2 py-2.5 cursor-pointer rounded-lg text-rose-600 focus:text-rose-600 focus:bg-rose-50"
                               onClick={() => {
+                                if (!confirm(`Delete "${estimate.details.projectName}"? This cannot be undone.`)) return;
                                 deleteEstimate(estimate.id);
-                                toast.error("Estimate deleted");
+                                toast.success("Estimate deleted");
                               }}
                             >
                               <Trash2 className="w-4 h-4" /> Delete

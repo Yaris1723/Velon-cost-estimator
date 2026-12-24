@@ -1,7 +1,8 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 "use client";
 
-import React, { useState, useEffect, Suspense, useMemo } from "react";
+import React, { useState, useEffect, useRef, Suspense, useMemo } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { 
   ArrowLeft, 
@@ -16,6 +17,7 @@ import {
   Printer,
   RefreshCw,
   TriangleAlert,
+  X,
   HardHat,
   MapPin,
   Calendar as CalendarIcon,
@@ -30,6 +32,8 @@ import {
 } from "@/lib/estimate";
 import { buildClientQuote, buildInternalReport, exportExcel, fileBase, loadPdfLogo } from "@/lib/exports";
 import BrandMark from "@/components/BrandMark";
+import NumberInput from "@/components/NumberInput";
+import { STATE_NAME } from "@/lib/live-rates";
 import OptionSelect from "@/components/OptionSelect";
 import RateModeToggle from "@/components/RateModeToggle";
 import { format } from "date-fns";
@@ -112,22 +116,24 @@ function NewEstimateForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [rateLibrary, customMaterials, live]);
 
+  const handleLibrarySelect = (key: string) => {
+    const selected = libraryOptions.find(o => o.key === key);
+    setSelectedLibraryKey(key);
+    setNewMaterialName(selected?.name ?? "");
+    setNewMaterialCategory(selected?.category ?? "Custom");
+    setNewMaterialUnit(selected?.unit ?? "Nos");
+    setNewMaterialRate(selected?.rate ?? 0);
+  };
+
+  // Ask before a refresh or closed tab throws away typed work.
+  const hasUnsavedWork = useRef(false);
   useEffect(() => {
-    if (selectedLibraryKey === "custom_new") {
-      setNewMaterialName("");
-      setNewMaterialCategory("Custom");
-      setNewMaterialUnit("Nos");
-      setNewMaterialRate(0);
-    } else {
-      const selected = libraryOptions.find(o => o.key === selectedLibraryKey);
-      if (selected) {
-        setNewMaterialName(selected.name);
-        setNewMaterialCategory(selected.category);
-        setNewMaterialUnit(selected.unit);
-        setNewMaterialRate(selected.rate);
-      }
-    }
-  }, [selectedLibraryKey, libraryOptions]);
+    const warn = (event: BeforeUnloadEvent) => {
+      if (hasUnsavedWork.current) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
 
   // Step 1: Project Details
   const [details, setDetails] = useState<ProjectDetails>(() => ({
@@ -217,7 +223,7 @@ function NewEstimateForm() {
       const rate = latest.rates[materialKey(item) ?? ""]?.rate;
       return rate === undefined ? item : { ...item, rate, total: item.quantity * rate };
     }));
-    setDetails(prev => ({ ...prev, rateMode: "auto", ratesAppliedAt: latest.fetchedAt }));
+    setDetails(prev => ({ ...prev, rateMode: "auto", ratesAppliedAt: latest.fetchedAt, ratesRegion: latest.region ?? latest.city }));
     return true;
   };
 
@@ -246,12 +252,13 @@ function NewEstimateForm() {
 
   const updateDetails = (patch: Partial<ProjectDetails>) => {
     const next = { ...details, ...patch };
+    hasUnsavedWork.current = true;
     setDetails(next);
 
     // Recalculate only when the user changes a sizing input, so reopening a
     // saved estimate keeps its edited quantities.
     const sizingChanged = SIZING_FIELDS.some(field => field in patch && patch[field] !== details[field]);
-    if (sizingChanged && next.builtUpArea > 0) {
+    if (sizingChanged) {
       setMaterials(buildMaterials(next, key => getRate(key, next.rateMode), materials));
     }
   };
@@ -281,6 +288,7 @@ function NewEstimateForm() {
         sanitizedValue = Math.max(0, Number(value));
       }
     }
+    hasUnsavedWork.current = true;
     setMaterials(prev => prev.map(item => {
       if (item.id === id) {
         const updated = { ...item, [field]: sanitizedValue };
@@ -293,8 +301,14 @@ function NewEstimateForm() {
     }));
   };
 
-  const handleCostChange = (field: keyof CostInputs, value: string) => {
-    setCosts(prev => ({ ...prev, [field]: Math.max(0, Number(value) || 0) }));
+  const handleCostChange = (field: keyof CostInputs, value: number) => {
+    hasUnsavedWork.current = true;
+    setCosts(prev => ({ ...prev, [field]: value }));
+  };
+
+  const handleRemoveMaterial = (id: string) => {
+    hasUnsavedWork.current = true;
+    setMaterials(prev => prev.filter(item => item.id !== id));
   };
 
   const handleAddMaterialConfirm = (e: React.FormEvent) => {
@@ -312,6 +326,7 @@ function NewEstimateForm() {
       rate: newMaterialRate || 0,
       total: (newMaterialQuantity || 1) * (newMaterialRate || 0)
     };
+    hasUnsavedWork.current = true;
     setMaterials([...materials, newItem]);
     setIsAddMaterialOpen(false);
     toast.success(`${newMaterialName} added successfully!`);
@@ -351,6 +366,7 @@ function NewEstimateForm() {
       addEstimate(newEstimate);
       toast.success("Estimate saved successfully!");
     }
+    hasUnsavedWork.current = false;
     router.push("/");
   };
 
@@ -500,13 +516,11 @@ function NewEstimateForm() {
                     )}
                     <div className="space-y-2">
                       <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">{extension ? "New Floors Area (sq.ft)" : "Built-up Area (sq.ft)"}</Label>
-                      <Input 
-                        type="number" 
-                        placeholder="0" 
-                        min="0"
+                      <NumberInput
+                        placeholder="0"
                         className="h-12 border-slate-200 font-bold text-lg rounded-xl text-navy"
-                        value={details.builtUpArea === 0 ? "" : details.builtUpArea}
-                        onChange={(e) => handleDetailChange('builtUpArea', e.target.value)}
+                        value={details.builtUpArea}
+                        onValueChange={(v) => handleDetailChange('builtUpArea', v)}
                       />
                       <p className="text-xs text-slate-500">{extension ? "Only the floors to be built, all added together" : "All floors added together"}</p>
                     </div>
@@ -514,13 +528,11 @@ function NewEstimateForm() {
                       <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">Sq.Ft Rate (₹/sq.ft)</Label>
                       <div className="relative">
                         <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">₹</span>
-                        <Input 
-                          type="number" 
-                          placeholder="Rate per sq.ft" 
-                          min="0"
+                        <NumberInput
+                          placeholder="Rate per sq.ft"
                           className="h-12 pl-8 border-slate-200 font-bold text-lg rounded-xl text-navy"
-                          value={details.sqFtRate === 0 || !details.sqFtRate ? "" : details.sqFtRate}
-                          onChange={(e) => handleDetailChange('sqFtRate', e.target.value)}
+                          value={details.sqFtRate ?? 0}
+                          onValueChange={(v) => handleDetailChange('sqFtRate', v)}
                         />
                       </div>
                     </div>
@@ -625,13 +637,19 @@ function NewEstimateForm() {
                           </TableCell>
                           <TableCell><Badge variant="secondary" className="bg-slate-100 text-slate-600 rounded-md font-medium">{item.unit}</Badge></TableCell>
                           <TableCell>
-                            <Input 
-                              type="number" 
-                              min="0"
+                            <div className="flex items-center gap-2">
+                              <NumberInput
                               className="w-28 h-10 border-slate-200 focus:bg-white rounded-lg font-semibold"
-                              value={item.quantity === 0 ? "" : item.quantity}
-                              onChange={(e) => handleMaterialChange(item.id, 'quantity', e.target.value)}
+                              value={item.quantity}
+                              aria-label={`${item.name} quantity`}
+                              onValueChange={(v) => handleMaterialChange(item.id, 'quantity', v)}
                             />
+                              {!materialKey(item) && (
+                                <Button variant="ghost" size="icon" aria-label={`Remove ${item.name}`} className="text-rose-600 hover:bg-rose-50" onClick={() => handleRemoveMaterial(item.id)}>
+                                  <X className="w-4 h-4" />
+                                </Button>
+                              )}
+                            </div>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -653,7 +671,14 @@ function NewEstimateForm() {
                               <form onSubmit={handleAddMaterialConfirm} className="space-y-4 py-4 text-left">
                                 <div className="space-y-2">
                                   <Label className="text-xs font-bold uppercase tracking-wider text-white/50">Select from library</Label>
-                                  <Select value={selectedLibraryKey} onValueChange={(v) => setSelectedLibraryKey(v || "custom_new")}>
+                                  <Select
+                                    items={[
+                                      { value: "custom_new", label: "Custom (not in list)" },
+                                      ...libraryOptions.map(o => ({ value: o.key, label: o.name })),
+                                    ]}
+                                    value={selectedLibraryKey}
+                                    onValueChange={(v) => handleLibrarySelect(v || "custom_new")}
+                                  >
                                     <SelectTrigger className="h-11 bg-white/5 border-white/10 rounded-xl text-white">
                                       <SelectValue placeholder="Custom (not in list)" />
                                     </SelectTrigger>
@@ -706,27 +731,22 @@ function NewEstimateForm() {
                                 <div className="grid grid-cols-2 gap-4">
                                   <div className="space-y-2">
                                     <Label htmlFor="mat-qty" className="text-xs font-bold uppercase tracking-wider text-white/50">Quantity</Label>
-                                    <Input
+                                    <NumberInput
                                       id="mat-qty"
-                                      type="number"
                                       min="0.01"
-                                      step="any"
                                       className="h-11 bg-white/5 border-white/10 rounded-xl text-white px-3"
-                                      value={newMaterialQuantity === 0 ? "" : newMaterialQuantity}
-                                      onChange={(e) => setNewMaterialQuantity(e.target.value === "" ? 0 : Number(e.target.value))}
+                                      value={newMaterialQuantity}
+                                      onValueChange={setNewMaterialQuantity}
                                       required
                                     />
                                   </div>
                                   <div className="space-y-2">
                                     <Label htmlFor="mat-rate" className="text-xs font-bold uppercase tracking-wider text-white/50">Rate (₹)</Label>
-                                    <Input
+                                    <NumberInput
                                       id="mat-rate"
-                                      type="number"
-                                      min="0"
-                                      step="any"
                                       className="h-11 bg-white/5 border-white/10 rounded-xl text-white px-3"
-                                      value={newMaterialRate === 0 ? "" : newMaterialRate}
-                                      onChange={(e) => setNewMaterialRate(e.target.value === "" ? 0 : Number(e.target.value))}
+                                      value={newMaterialRate}
+                                      onValueChange={setNewMaterialRate}
                                       disabled={selectedLibraryKey !== "custom_new"}
                                       required
                                     />
@@ -771,7 +791,7 @@ function NewEstimateForm() {
                   </CardTitle>
                   <CardDescription className="mt-1">
                     {rateMode === "auto"
-                      ? `Live ${liveForCity?.region && liveForCity.region !== rateCity ? `${liveForCity.region} average prices (no separate list for ${rateCity})` : `prices for ${rateCity}`}${details.ratesAppliedAt ? `, added ${format(new Date(details.ratesAppliedAt), "d MMM yyyy, h:mm a")}` : ""}. Locked prices are live; you can type the others.`
+                      ? `Live ${details.ratesRegion ? (details.ratesRegion === STATE_NAME ? `${STATE_NAME} average prices` : `prices for ${details.ratesRegion}`) : "prices"}${details.ratesAppliedAt ? `, added ${format(new Date(details.ratesAppliedAt), "d MMM yyyy, h:mm a")}` : ""}. Locked prices are live; you can type the others.`
                       : "Type your own price for each material."}
                   </CardDescription>
                   <div className="flex flex-wrap items-center gap-3 mt-4">
@@ -812,21 +832,20 @@ function NewEstimateForm() {
                                 <span className="inline-flex items-center gap-1.5 font-bold text-navy">
                                   ₹{formatNumber(item.rate, 2)} <Lock aria-label="Live price" className="w-3 h-3 text-emerald-600" />
                                 </span>
-                                <span className="block text-xs text-slate-500">
+                                {liveRateOf(item)?.rate === item.rate && (
+                                  <span className="block text-xs text-slate-500">
                                   {liveRateOf(item)?.approx ? "approx. " : ""}₹{formatNumber(liveRateOf(item)!.min, 2)} – {formatNumber(liveRateOf(item)!.max, 2)}
                                 </span>
+                                )}
                               </div>
                             ) : (
                               <div className="flex items-center gap-2">
                                 <span className="text-slate-400 font-medium">₹</span>
-                                <Input 
-                                  type="number" 
-                                  min="0"
-                                  step="any"
+                                <NumberInput
                                   aria-label={`${item.name} rate`}
                                   className="w-28 h-10 border-slate-200 rounded-lg font-bold text-navy"
-                                  value={item.rate === 0 ? "" : item.rate}
-                                  onChange={(e) => handleMaterialChange(item.id, 'rate', e.target.value)}
+                                  value={item.rate}
+                                  onValueChange={(v) => handleMaterialChange(item.id, 'rate', v)}
                                 />
                               </div>
                             )}
@@ -846,15 +865,12 @@ function NewEstimateForm() {
                         <Label htmlFor={`cost-${f.key}`} className="text-sm font-semibold text-navy">
                           {f.label} <span className="font-normal text-slate-500">({f.unit})</span>
                         </Label>
-                        <Input
+                        <NumberInput
                           id={`cost-${f.key}`}
-                          type="number"
-                          min="0"
-                          step="any"
                           placeholder="0"
                           className={cn("h-12 rounded-xl font-bold text-navy", f.key === "labourRate" && labourMissing ? "border-amber-400" : "border-slate-200")}
-                          value={costs[f.key] || ""}
-                          onChange={(e) => handleCostChange(f.key, e.target.value)}
+                          value={costs[f.key]}
+                          onValueChange={(v) => handleCostChange(f.key, v)}
                         />
                         <p className="text-xs text-slate-500">
                           {f.key === "labourRate" && costs.labourRate > 0 ? `Labour total ${formatINR(summary.labourCost)}` : f.hint}
@@ -919,7 +935,7 @@ function NewEstimateForm() {
                         </div>
                         <div>
                           <p className="text-white/40 text-[10px] uppercase font-bold tracking-widest mb-1">Foundation</p>
-                          <p className="text-base font-semibold">{details.foundationType}</p>
+                          <p className="text-base font-semibold">{details.projectType === "interior" ? "Not applicable" : details.foundationType}</p>
                         </div>
                       </div>
                     </div>
@@ -1033,10 +1049,27 @@ function NewEstimateForm() {
   );
 }
 
+/** One form per estimate: switching estimates always starts from clean data. */
+function EstimatePage() {
+  const editId = useSearchParams().get("id");
+  const exists = useEstimateStore((state) => !editId || state.estimates.some((e) => e.id === editId));
+
+  if (!exists) {
+    return (
+      <div className="py-24 text-center space-y-3">
+        <h1 className="text-2xl font-bold text-navy">Estimate not found</h1>
+        <p className="text-slate-600">It may have been deleted, or saved in another browser.</p>
+        <Link href="/estimates" className="inline-block font-semibold text-navy underline">Go to saved estimates</Link>
+      </div>
+    );
+  }
+  return <NewEstimateForm key={editId ?? "new"} />;
+}
+
 export default function NewEstimate() {
   return (
     <Suspense fallback={<div className="p-8 text-center text-slate-500 font-semibold">Loading estimate details...</div>}>
-      <NewEstimateForm />
+      <EstimatePage />
     </Suspense>
   );
 }

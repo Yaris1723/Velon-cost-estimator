@@ -7,6 +7,7 @@ import { INITIAL_RATES } from "@/lib/constants";
 import { LIBRARY_MATERIALS } from "@/lib/estimate";
 import { RATE_CITIES } from "@/lib/live-rates";
 import { cn, formatNumber } from "@/lib/utils";
+import NumberInput from "@/components/NumberInput";
 import OptionSelect from "@/components/OptionSelect";
 import RateModeToggle from "@/components/RateModeToggle";
 import { useEstimateStore } from "@/store/useEstimateStore";
@@ -174,14 +175,11 @@ export default function MarketRates() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="new-rate" className="text-xs font-bold uppercase tracking-wider text-white/50">Default Rate (₹)</Label>
-                  <Input 
+                  <NumberInput
                     id="new-rate"
-                    type="number"
-                    min="0"
-                    step="any"
                     className="h-11 bg-white/5 border-white/10 rounded-xl text-white px-3"
-                    value={newRate === 0 ? "" : newRate}
-                    onChange={(e) => setNewRate(e.target.value === "" ? 0 : Number(e.target.value))}
+                    value={newRate}
+                    onValueChange={setNewRate}
                     required
                   />
                 </div>
@@ -312,6 +310,7 @@ export default function MarketRates() {
                                size="icon" 
                                className="h-8 w-8 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg shrink-0 ml-1"
                                onClick={() => {
+                                 if (!confirm(`Remove ${item.name} from the price list?`)) return;
                                  deleteCustomMaterialRate(item.id!);
                                  toast.error(`${item.name} removed from rates`);
                                }}
