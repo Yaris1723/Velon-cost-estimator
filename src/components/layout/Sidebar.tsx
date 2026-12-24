@@ -74,18 +74,24 @@ export default function Sidebar({ onCloseMobile }: SidebarProps) {
   const [newUserPassword, setNewUserPassword] = useState("");
 
   const handleLogout = () => {
+    onCloseMobile?.();
     logout();
     toast.success("Signed out successfully");
   };
 
   const handleUpdateProfile = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nameInput || !emailInput) {
+    if (!nameInput.trim() || !emailInput.trim()) {
       toast.error("Please fill in all fields");
       return;
     }
-    updateProfile(emailInput, nameInput);
-    toast.success("Profile updated successfully!");
+    const result = updateProfile(emailInput, nameInput);
+    if (result.success) {
+      toast.success(result.message);
+    } else {
+      toast.error(result.message);
+      setEmailInput(user?.email || "");
+    }
   };
 
   const handleCreateAccount = async (e: React.FormEvent) => {

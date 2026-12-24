@@ -1,5 +1,5 @@
 import { jsPDF } from "jspdf";
-import autoTable from "jspdf-autotable";
+import autoTable, { type CellHookData } from "jspdf-autotable";
 import * as XLSX from "xlsx";
 import type { Estimate } from "@/store/useEstimateStore";
 import {
@@ -23,8 +23,53 @@ const NOT_INCLUDED =
 // The built-in PDF fonts have no rupee sign.
 const rs = (value: number) => `${value < 0 ? "-" : ""}Rs. ${formatNumber(Math.abs(Math.round(value)))}`;
 
+const MM_PER_PT = 25.4 / 72;
+const PX_PER_MM = 12;
+
+/**
+ * The built-in PDF fonts only have Latin letters, so Tamil and other scripts are
+ * drawn by the browser and placed as a picture.
+ */
+const otherScripts = () => {
+  const texts = new Map<string, string>();
+  const keyOf = ({ section, row, column }: CellHookData) => `${section}-${row.index}-${column.index}`;
+  return {
+    didParseCell: (data: CellHookData) => {
+      const text = data.cell.text.join(" ");
+      if (!/[^\u0000-\u024F\u2010-\u2026]/.test(text)) return;
+      texts.set(keyOf(data), text);
+      data.cell.text = [""];
+      data.cell.styles.minCellHeight = data.cell.styles.fontSize * MM_PER_PT * 1.9;
+    },
+    didDrawCell: (data: CellHookData) => {
+      const text = texts.get(keyOf(data));
+      const context = document.createElement("canvas").getContext("2d");
+      if (!text || !context) return;
+      const { cell, doc } = data;
+      const height = cell.styles.fontSize * MM_PER_PT * 1.5;
+      const font = `${cell.styles.fontStyle === "bold" ? "bold " : ""}${(height / 1.5) * PX_PER_MM}px sans-serif`;
+      context.font = font;
+      const { canvas } = context;
+      canvas.width = Math.ceil(context.measureText(text).width) + 4;
+      canvas.height = Math.ceil(height * PX_PER_MM);
+      context.font = font;
+      context.textBaseline = "middle";
+      context.fillStyle = "#282828";
+      context.fillText(text, 0, canvas.height / 2);
+      const room = cell.width - cell.padding("horizontal");
+      const scale = Math.min(1, room / (canvas.width / PX_PER_MM));
+      const drawnHeight = height * scale;
+      doc.addImage(
+        canvas.toDataURL("image/png"), "PNG",
+        cell.x + cell.padding("left"), cell.y + (cell.height - drawnHeight) / 2,
+        (canvas.width / PX_PER_MM) * scale, drawnHeight
+      );
+    },
+  };
+};
+
 export const fileBase = (e: Exportable) =>
-  (e.details.projectName || "Estimate").replace(/[^\p{L}\p{M}\p{N} _-]/gu, "").trim().replace(/\s+/g, "_") || "Estimate";
+  (e.details.projectName || "Estimate").replace(/[^\p{L}\p{M}\p{N} _-]/gu, "").trim().slice(0, 60).trim().replace(/\s+/g, "_") || "Estimate";
 
 const lastY = (doc: jsPDF) =>
   (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
@@ -80,6 +125,7 @@ function startDocument(e: Exportable, title: string, logo: string | null) {
   if (d.projectType !== "interior") rows.push(["Foundation", d.foundationType, "", ""]);
   autoTable(doc, {
     startY: 44,
+    ...otherScripts(),
     body: rows,
     theme: "plain",
     margin: { left: MARGIN, right: MARGIN },
@@ -130,6 +176,7 @@ export function buildClientQuote(e: Exportable, logo: string | null) {
   autoTable(doc, {
     startY: lastY(doc) + 7,
     head: [["Planned materials", "Quantity", "Unit"]],
+    ...otherScripts(),
     body: materials.filter((m) => m.quantity > 0).map((m) => [m.name, formatNumber(m.quantity, 2), m.unit]),
     theme: "grid",
     margin: { left: MARGIN, right: MARGIN },
@@ -179,6 +226,7 @@ export function buildInternalReport(e: Exportable, logo: string | null) {
   autoTable(doc, {
     startY: lastY(doc) + 5,
     head: [["Material", "Category", "Qty", "Unit", "Rate (Rs.)", "Amount (Rs.)"]],
+    ...otherScripts(),
     body: e.materials.map((m) => [
       m.name, m.category, formatNumber(m.quantity, 2), m.unit, formatNumber(m.rate, 2), formatNumber(m.quantity * m.rate),
     ]),

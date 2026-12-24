@@ -30,6 +30,8 @@ export interface ProjectDetails {
   rateMode?: RateMode;
   /** When live prices were last put into this estimate. */
   ratesAppliedAt?: string;
+  /** Area those live prices were for. */
+  ratesRegion?: string;
 }
 
 export interface MaterialItem {

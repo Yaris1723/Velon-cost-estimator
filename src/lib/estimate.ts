@@ -66,9 +66,12 @@ export const EXISTING_FOUNDATIONS = [
 
 const storeyName = (storeys: number) => (storeys <= 1 ? "G" : `G+${storeys - 1}`);
 
-export const isExtension = (d: ProjectDetails) => d.projectScope === "extension";
+/** Interior work has no floors or foundation, so it is never an extension. */
+export const isExtension = (d: ProjectDetails) =>
+  d.projectScope === "extension" && d.projectType !== "interior";
 
 export function floorsLabel(d: ProjectDetails) {
+  if (d.projectType === "interior") return "Not applicable";
   const floors = Math.max(1, d.floors || 1);
   if (!isExtension(d)) return storeyName(floors);
   const existing = Math.max(1, d.existingFloors || 1);
