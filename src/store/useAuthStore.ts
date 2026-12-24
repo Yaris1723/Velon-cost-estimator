@@ -4,6 +4,9 @@ import { hashPassword, isHashed, verifyPassword } from '@/lib/password';
 
 /** First sign-in only: the app makes the admin replace it before anything opens. */
 export const STARTER_PASSWORD = 'admin123';
+/** Login name of the main admin account. */
+export const ADMIN_EMAIL = 'admin@velon';
+const OLD_ADMIN_EMAIL = 'admin@velon.com';
 export const MIN_PASSWORD_LENGTH = 8;
 
 export interface User {
@@ -38,7 +41,7 @@ interface AuthStore {
 const INITIAL_USERS: RegisteredUser[] = [
   {
     name: "Admin Velon",
-    email: "admin@velon.com",
+    email: ADMIN_EMAIL,
     password: STARTER_PASSWORD,
     role: "admin"
   }
@@ -145,6 +148,19 @@ export const useAuthStore = create<AuthStore>()(
     }),
     {
       name: 'velon-auth-storage',
+      version: 1,
+      // Browsers used before the login name changed: rename the account, keep its password.
+      migrate: (persisted) => {
+        const state = persisted as Pick<AuthStore, 'isAuthenticated' | 'user' | 'registeredUsers'>;
+        if (state.registeredUsers.some((u) => u.email.toLowerCase() === ADMIN_EMAIL)) return state as AuthStore;
+        const rename = <T extends { email: string }>(u: T): T =>
+          u.email.toLowerCase() === OLD_ADMIN_EMAIL ? { ...u, email: ADMIN_EMAIL } : u;
+        return {
+          ...state,
+          user: state.user && rename(state.user),
+          registeredUsers: state.registeredUsers.map(rename),
+        } as AuthStore;
+      },
     }
   )
 );

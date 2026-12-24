@@ -16,7 +16,7 @@ import {
   Trash2,
   Users
 } from "lucide-react";
-import { useAuthStore } from "@/store/useAuthStore";
+import { ADMIN_EMAIL, useAuthStore } from "@/store/useAuthStore";
 import { useEstimateStore } from "@/store/useEstimateStore";
 import BrandMark from "@/components/BrandMark";
 import BackupControls from "@/components/BackupControls";
@@ -187,7 +187,7 @@ export default function Sidebar({ onCloseMobile }: SidebarProps) {
             </div>
             <div className="overflow-hidden">
               <p className="text-sm font-medium truncate text-white">{user?.name || "Admin Velon"}</p>
-              <p className="text-[10px] text-white/30 truncate">{user?.email || "admin@velon.com"}</p>
+              <p className="text-[10px] text-white/30 truncate">{user?.email || ADMIN_EMAIL}</p>
             </div>
           </div>
           
@@ -340,7 +340,7 @@ export default function Sidebar({ onCloseMobile }: SidebarProps) {
                       <div className="max-h-48 overflow-y-auto pr-1 space-y-2 scrollbar-thin scrollbar-thumb-white/10">
                         {registeredUsers.map((u) => {
                           const isSelf = u.email.toLowerCase() === user.email.toLowerCase();
-                          const isPrimaryAdmin = u.email.toLowerCase() === "admin@velon.com";
+                          const isPrimaryAdmin = u.email.toLowerCase() === ADMIN_EMAIL;
                           return (
                             <div key={u.email} className="flex items-center justify-between p-2.5 bg-white/5 rounded-xl border border-white/5">
                               <div className="flex items-center gap-2.5 min-w-0">
