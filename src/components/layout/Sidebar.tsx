@@ -10,7 +10,6 @@ import {
   Settings, 
   History,
   TrendingUp,
-  HardHat,
   LogOut,
   X,
   Plus,
@@ -19,6 +18,9 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useEstimateStore } from "@/store/useEstimateStore";
+import BrandMark from "@/components/BrandMark";
+import BackupControls from "@/components/BackupControls";
+import ChangePasswordForm from "@/components/ChangePasswordForm";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
@@ -64,6 +66,7 @@ export default function Sidebar({ onCloseMobile }: SidebarProps) {
   // User Administration State
   const registeredUsers = useAuthStore((state) => state.registeredUsers);
   const createUserAccount = useAuthStore((state) => state.createUserAccount);
+  const verifyAdminPassword = useAuthStore((state) => state.verifyAdminPassword);
   const deleteUserAccount = useAuthStore((state) => state.deleteUserAccount);
 
   const [newUserName, setNewUserName] = useState("");
@@ -85,13 +88,13 @@ export default function Sidebar({ onCloseMobile }: SidebarProps) {
     toast.success("Profile updated successfully!");
   };
 
-  const handleCreateAccount = (e: React.FormEvent) => {
+  const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newUserName.trim() || !newUserEmail.trim() || !newUserPassword.trim()) {
       toast.error("Please fill in all fields");
       return;
     }
-    const res = createUserAccount({
+    const res = await createUserAccount({
       name: newUserName,
       email: newUserEmail,
       password: newUserPassword
@@ -106,15 +109,11 @@ export default function Sidebar({ onCloseMobile }: SidebarProps) {
     }
   };
 
-  const handleResetData = () => {
+  const handleResetData = async () => {
     const password = prompt("Warning: This will permanently delete all estimates and custom rates. Enter admin password to confirm:");
     if (password === null) return; // Cancelled
     
-    // Find the admin user password dynamically
-    const adminUser = registeredUsers.find(u => u.role === "admin");
-    const adminPassword = adminUser ? adminUser.password : "admin123";
-
-    if (password === adminPassword) {
+    if (await verifyAdminPassword(password)) {
       clearAllData();
       toast.success("Application data reset successfully!");
     } else {
@@ -126,9 +125,7 @@ export default function Sidebar({ onCloseMobile }: SidebarProps) {
     <div className="flex flex-col h-full w-full bg-navy text-white border-r border-navy/20">
       <div className="p-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-gold rounded-lg">
-            <HardHat className="w-6 h-6 text-navy" />
-          </div>
+          <BrandMark className="w-12 h-12" />
           <div>
             <h1 className="text-xl font-bold tracking-tight">Velon</h1>
             <p className="text-[10px] text-gold uppercase tracking-widest font-semibold">Constructions</p>
@@ -203,7 +200,7 @@ export default function Sidebar({ onCloseMobile }: SidebarProps) {
                 </button>
               }
             />
-            <DialogContent className={cn("bg-slate-900 text-white border border-white/10 p-6 rounded-2xl w-full", user?.role === "admin" ? "sm:max-w-lg" : "sm:max-w-md")}>
+            <DialogContent className={cn("bg-slate-900 text-white border border-white/10 p-6 rounded-2xl w-full max-h-[90dvh] overflow-y-auto", user?.role === "admin" ? "sm:max-w-lg" : "sm:max-w-md")}>
               <DialogHeader>
                 <DialogTitle className="text-xl font-bold text-white flex items-center gap-2">
                   <Settings className="w-5 h-5 text-gold" />
@@ -250,7 +247,7 @@ export default function Sidebar({ onCloseMobile }: SidebarProps) {
                         />
                       </div>
 
-                      <DialogFooter className="pt-2 gap-2 flex justify-end">
+                      <DialogFooter className="pt-2 gap-2 flex justify-end bg-transparent border-none">
                         <DialogClose render={<Button variant="outline" className="bg-transparent border-white/10 text-white hover:bg-white/5 rounded-xl h-11 px-4" />}>
                           Cancel
                         </DialogClose>
@@ -265,6 +262,13 @@ export default function Sidebar({ onCloseMobile }: SidebarProps) {
                         </DialogClose>
                       </DialogFooter>
                     </form>
+
+                    <BackupControls />
+
+                    <details className="pt-4 border-t border-white/10 text-left">
+                      <summary className="text-sm font-bold text-white cursor-pointer">Change password</summary>
+                      <div className="pt-3"><ChangePasswordForm /></div>
+                    </details>
 
                     <div className="pt-4 border-t border-white/10 mt-2">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-rose-500 mb-1">Danger Zone</h4>
@@ -406,7 +410,7 @@ export default function Sidebar({ onCloseMobile }: SidebarProps) {
                       />
                     </div>
 
-                    <DialogFooter className="pt-4 gap-2 flex justify-end">
+                    <DialogFooter className="pt-4 gap-2 flex justify-end bg-transparent border-none">
                       <DialogClose render={<Button variant="outline" className="bg-transparent border-white/10 text-white hover:bg-white/5 rounded-xl h-11 px-4" />}>
                         Cancel
                       </DialogClose>
@@ -422,7 +426,14 @@ export default function Sidebar({ onCloseMobile }: SidebarProps) {
                     </DialogFooter>
                   </form>
 
-                  <div className="pt-4 border-t border-white/10 mt-2">
+                  <BackupControls />
+
+                    <details className="pt-4 border-t border-white/10 text-left">
+                      <summary className="text-sm font-bold text-white cursor-pointer">Change password</summary>
+                      <div className="pt-3"><ChangePasswordForm /></div>
+                    </details>
+
+                    <div className="pt-4 border-t border-white/10 mt-2">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-rose-500 mb-1">Danger Zone</h4>
                     <p className="text-[10px] text-white/50 mb-3">This will permanently delete all estimates and reset rates to standard defaults.</p>
                     <DialogClose render={

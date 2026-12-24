@@ -1,5 +1,4 @@
 /* eslint-disable react-hooks/set-state-in-effect */
-/* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
 import React, { useState, useEffect, Suspense, useMemo } from "react";
@@ -12,18 +11,31 @@ import {
   Calculator, 
   IndianRupee, 
   Download,
-  Share2,
+  FileSpreadsheet,
+  Lock,
   Printer,
+  RefreshCw,
+  TriangleAlert,
   HardHat,
   MapPin,
   Calendar as CalendarIcon,
   Plus
 } from "lucide-react";
-import { useEstimateStore, ProjectDetails, MaterialItem } from "@/store/useEstimateStore";
-import { INITIAL_RATES, MATERIAL_CATEGORIES, MATERIAL_UNITS } from "@/lib/constants";
+import { useEstimateStore, type ProjectDetails, type MaterialItem, type RateMode } from "@/store/useEstimateStore";
+import {
+  ADDED_FLOOR_OPTIONS, EXISTING_FLOOR_OPTIONS, EXISTING_FOUNDATIONS, LIBRARY_MATERIALS, NEW_FLOOR_OPTIONS,
+  NEW_FOUNDATIONS, PACKAGES, PROJECT_SCOPES, PROJECT_TYPES,
+  buildMaterials, computeSummary, floorsLabel, getExpenses, getProfit, getProposalValue, isExtension,
+  isLabourMissing, materialKey, packageLabel, projectTypeLabel, type CostInputs,
+} from "@/lib/estimate";
+import { buildClientQuote, buildInternalReport, exportExcel, fileBase, loadPdfLogo } from "@/lib/exports";
+import BrandMark from "@/components/BrandMark";
+import OptionSelect from "@/components/OptionSelect";
+import RateModeToggle from "@/components/RateModeToggle";
+import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
+import { cn, formatINR, formatNumber } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -45,9 +57,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { jsPDF } from "jspdf";
-import "jspdf-autotable";
-import * as XLSX from "xlsx";
 import {
   Dialog,
   DialogContent,
@@ -58,30 +67,26 @@ import {
   DialogClose,
 } from "@/components/ui/dialog";
 
-const MATERIAL_KEY_TO_CATEGORY: Record<string, string> = {
-  cement: MATERIAL_CATEGORIES.CEMENT,
-  steel: MATERIAL_CATEGORIES.STEEL,
-  sand: MATERIAL_CATEGORIES.SAND,
-  mSand: MATERIAL_CATEGORIES.MSAND,
-  jalli40: MATERIAL_CATEGORIES.JALLI_40,
-  jalli20: MATERIAL_CATEGORIES.JALLI_20,
-  jalli12: MATERIAL_CATEGORIES.JALLI_12,
-  bricks: MATERIAL_CATEGORIES.MASONRY,
-  tiles: MATERIAL_CATEGORIES.FINISHING,
-  paint: MATERIAL_CATEGORIES.FINISHING,
-  putty: MATERIAL_CATEGORIES.FINISHING,
-  electrical: MATERIAL_CATEGORIES.ELECTRICAL,
-  plumbing: MATERIAL_CATEGORIES.PLUMBING,
-  doors: "Woodwork",
-  windows: "Fabrication",
-};
+/** Changing any of these recalculates the quantities. */
+const SIZING_FIELDS: (keyof ProjectDetails)[] = [
+  "builtUpArea", "projectType", "projectScope", "existingFloors", "floors", "foundationType", "staircase",
+];
+
+const COST_FIELDS: { key: keyof CostInputs; label: string; unit: string; hint: string; extensionOnly?: boolean }[] = [
+  { key: "labourRate", label: "Labour rate", unit: "₹ / sq.ft", hint: "Multiplied by the area" },
+  { key: "wastage", label: "Wastage", unit: "% of materials", hint: "Extra material lost on site" },
+  { key: "transportation", label: "Transport", unit: "₹ total", hint: "Loading and delivery" },
+  { key: "existingWork", label: "Existing building work", unit: "₹ total", hint: "Structure test, terrace breaking, column extension", extensionOnly: true },
+  { key: "miscellaneous", label: "Miscellaneous", unit: "₹ total", hint: "Permits, water, power, other" },
+  { key: "contractorMargin", label: "Profit margin", unit: "% of expenses", hint: "Used only when no sq.ft rate is entered" },
+];
 
 function NewEstimateForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const editId = searchParams.get("id");
   const tabParam = searchParams.get("tab");
-  const { estimates, addEstimate, updateEstimate, calculateQuantities, rateLibrary, customMaterials } = useEstimateStore();
+  const { estimates, addEstimate, updateEstimate, getRate, fetchLiveRates, live, liveStatus, rateCity, rateLibrary, customMaterials } = useEstimateStore();
   const [activeTab, setActiveTab] = useState("details");
   const [isDataLoaded, setIsDataLoaded] = useState(false);
   
@@ -96,13 +101,7 @@ function NewEstimateForm() {
 
   // Combine standard and custom library materials
   const libraryOptions = useMemo(() => [
-    ...Object.keys(INITIAL_RATES).map(key => ({
-      key,
-      name: key.replace(/([A-Z0-9])/g, ' $1'),
-      category: MATERIAL_KEY_TO_CATEGORY[key] || 'General',
-      unit: MATERIAL_UNITS[key] || 'Unit',
-      rate: rateLibrary[key] ?? INITIAL_RATES[key]
-    })),
+    ...LIBRARY_MATERIALS.map(m => ({ ...m, rate: getRate(m.key) })),
     ...customMaterials.map(m => ({
       key: m.key,
       name: m.name,
@@ -110,7 +109,8 @@ function NewEstimateForm() {
       unit: m.unit,
       rate: rateLibrary[m.key] ?? 0
     }))
-  ], [rateLibrary, customMaterials]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [rateLibrary, customMaterials, live]);
 
   useEffect(() => {
     if (selectedLibraryKey === "custom_new") {
@@ -130,11 +130,11 @@ function NewEstimateForm() {
   }, [selectedLibraryKey, libraryOptions]);
 
   // Step 1: Project Details
-  const [details, setDetails] = useState<ProjectDetails>({
+  const [details, setDetails] = useState<ProjectDetails>(() => ({
     projectName: "",
     clientName: "",
     location: "",
-    date: new Date().toISOString().split('T')[0],
+    date: format(new Date(), "yyyy-MM-dd"),
     projectType: "residential",
     builtUpArea: 0,
     floors: 1,
@@ -145,21 +145,35 @@ function NewEstimateForm() {
     bathrooms: 2,
     staircase: true,
     parking: true,
-  });
+    projectScope: "new",
+    existingFloors: 1,
+    rateMode: useEstimateStore.getState().rateMode,
+  }));
 
   // Step 2 & 3: Materials & Rates
   const [materials, setMaterials] = useState<MaterialItem[]>([]);
   
-  // Summary State
-  const [summary, setSummary] = useState({
-    materialTotal: 0,
-    labourCost: 0,
-    contractorMargin: 0,
+  const [costs, setCosts] = useState<CostInputs>(() => ({
+    labourRate: useEstimateStore.getState().rateLibrary.labour ?? 0,
     wastage: 0,
     transportation: 0,
+    existingWork: 0,
     miscellaneous: 0,
-    grandTotal: 0,
-  });
+    contractorMargin: 0,
+  }));
+
+  const summary = useMemo(() => computeSummary(details, materials, costs), [details, materials, costs]);
+  const estimate = { details, materials, summary };
+  const extension = isExtension(details);
+  const rateMode: RateMode = details.rateMode ?? "manual";
+  const labourMissing = isLabourMissing(estimate);
+  const profit = getProfit(estimate);
+  const liveForCity = live?.city === rateCity ? live : null;
+
+  const liveRateOf = (item: MaterialItem) => {
+    const key = materialKey(item);
+    return key ? liveForCity?.rates[key] : undefined;
+  };
 
   // Load existing estimate data if editing
   useEffect(() => {
@@ -168,11 +182,25 @@ function NewEstimateForm() {
       if (existing) {
         setDetails(existing.details);
         setMaterials(existing.materials);
-        setSummary(existing.summary);
+        const s = existing.summary;
+        const area = existing.details.builtUpArea;
+        setCosts({
+          labourRate: s.labourRate ?? (area > 0 ? s.labourCost / area : 0),
+          wastage: s.wastage,
+          transportation: s.transportation,
+          existingWork: s.existingWork ?? 0,
+          miscellaneous: s.miscellaneous,
+          contractorMargin: s.contractorMargin,
+        });
         setIsDataLoaded(true);
       }
     }
   }, [editId, estimates, isDataLoaded]);
+
+  // Loaded early so the print window opens straight from the click.
+  useEffect(() => {
+    void loadPdfLogo();
+  }, []);
 
   // Set active tab if tab param is present
   useEffect(() => {
@@ -181,42 +209,67 @@ function NewEstimateForm() {
     }
   }, [tabParam]);
 
-  // Auto-calculate quantities when details change (skip if loading initial edit data)
+  /** Puts the newest live prices into this estimate. */
+  const applyLiveRates = () => {
+    const { live: latest, rateCity: city } = useEstimateStore.getState();
+    if (latest?.city !== city) return false;
+    setMaterials(prev => prev.map(item => {
+      const rate = latest.rates[materialKey(item) ?? ""]?.rate;
+      return rate === undefined ? item : { ...item, rate, total: item.quantity * rate };
+    }));
+    setDetails(prev => ({ ...prev, rateMode: "auto", ratesAppliedAt: latest.fetchedAt }));
+    return true;
+  };
+
+  // A new estimate on Auto follows live prices as they arrive. A saved one keeps
+  // the prices it was quoted with until the user asks for the latest.
   useEffect(() => {
-    if (editId && !isDataLoaded) {
+    if (!editId && rateMode === "auto") applyLiveRates();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live?.fetchedAt]);
+
+  const handleGetLatest = async () => {
+    const fetched = await fetchLiveRates();
+    const applied = applyLiveRates();
+    if (fetched) toast.success("Latest prices added to this estimate.");
+    else if (applied) toast.warning("Could not reach the price site. Using the last live prices received.");
+    else toast.error("Live prices are not available right now. Prices were not changed.");
+  };
+
+  const handleRateModeChange = async (mode: RateMode) => {
+    if (mode === "manual") {
+      setDetails(prev => ({ ...prev, rateMode: "manual" }));
       return;
     }
-    if (details.builtUpArea > 0) {
-      const initialMaterials = calculateQuantities(details);
-      setMaterials(initialMaterials);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [details.builtUpArea, details.projectType, editId, isDataLoaded]);
+    await handleGetLatest();
+  };
 
-  // Calculate totals whenever materials or summary factors change
-  useEffect(() => {
-    const matTotal = materials.reduce((sum, item) => sum + (item.quantity * item.rate), 0);
-    const wastageAmt = (matTotal * summary.wastage) / 100;
-    const subtotal = matTotal + wastageAmt + summary.labourCost + summary.transportation + summary.miscellaneous;
-    const marginAmt = (subtotal * summary.contractorMargin) / 100;
-    
-    setSummary(prev => ({
-      ...prev,
-      materialTotal: matTotal,
-      grandTotal: subtotal + marginAmt
-    }));
-  }, [materials, summary.labourCost, summary.contractorMargin, summary.wastage, summary.transportation, summary.miscellaneous]);
+  const updateDetails = (patch: Partial<ProjectDetails>) => {
+    const next = { ...details, ...patch };
+    setDetails(next);
+
+    // Recalculate only when the user changes a sizing input, so reopening a
+    // saved estimate keeps its edited quantities.
+    const sizingChanged = SIZING_FIELDS.some(field => field in patch && patch[field] !== details[field]);
+    if (sizingChanged && next.builtUpArea > 0) {
+      setMaterials(buildMaterials(next, key => getRate(key, next.rateMode), materials));
+    }
+  };
 
   const handleDetailChange = (field: keyof ProjectDetails, value: string | number | boolean) => {
-    let sanitizedValue = value;
-    if (field === 'builtUpArea') {
-      sanitizedValue = value === "" ? 0 : Math.max(0, Number(value));
-    } else if (field === 'floors') {
-      sanitizedValue = value === "" ? 1 : Math.max(1, Number(value));
-    } else if (field === 'sqFtRate') {
-      sanitizedValue = value === "" ? 0 : Math.max(0, Number(value));
-    }
-    setDetails(prev => ({ ...prev, [field]: sanitizedValue }));
+    const isNumber = field === "builtUpArea" || field === "sqFtRate";
+    updateDetails({ [field]: isNumber ? Math.max(0, Number(value) || 0) : value });
+  };
+
+  const handleScopeChange = (scope: string) => updateDetails({
+    projectScope: scope as ProjectDetails["projectScope"],
+    floors: 1,
+    foundationType: scope === "extension" ? EXISTING_FOUNDATIONS[0] : NEW_FOUNDATIONS[0],
+  });
+
+  const handlePackageChange = (packageType: string) => {
+    const rate = PACKAGES.find(p => p.value === packageType)?.rate;
+    updateDetails(rate ? { packageType, sqFtRate: rate } : { packageType });
   };
 
   const handleMaterialChange = (id: string, field: 'quantity' | 'rate' | 'category' | 'name', value: string | number) => {
@@ -240,9 +293,8 @@ function NewEstimateForm() {
     }));
   };
 
-  const handleSummaryChange = (field: keyof typeof summary, value: string | number) => {
-    const numValue = value === "" ? 0 : Math.max(0, Number(value));
-    setSummary(prev => ({ ...prev, [field]: numValue }));
+  const handleCostChange = (field: keyof CostInputs, value: string) => {
+    setCosts(prev => ({ ...prev, [field]: Math.max(0, Number(value) || 0) }));
   };
 
   const handleAddMaterialConfirm = (e: React.FormEvent) => {
@@ -274,6 +326,11 @@ function NewEstimateForm() {
   };
 
   const handleSave = () => {
+    if (!details.projectName.trim() || details.builtUpArea <= 0) {
+      toast.error("Enter the project name and area before saving.");
+      setActiveTab("details");
+      return;
+    }
     if (editId) {
       updateEstimate(editId, {
         details,
@@ -297,112 +354,30 @@ function NewEstimateForm() {
     router.push("/");
   };
 
-  const exportPDF = () => {
-    const doc = new jsPDF() as any;
-    
-    // Header
-    doc.setFontSize(22);
-    doc.setTextColor(10, 25, 47); // Navy
-    doc.text("VELON CONSTRUCTIONS", 105, 20, { align: "center" });
-    doc.setFontSize(10);
-    doc.text("Premium Quality Construction & Engineering", 105, 26, { align: "center" });
-    
-    doc.setDrawColor(197, 160, 89); // Gold
-    doc.setLineWidth(0.5);
-    doc.line(20, 32, 190, 32);
-
-    // Project Details
-    doc.setFontSize(10);
-    doc.setTextColor(80);
-    doc.text(`Project: ${details.projectName || "N/A"}`, 20, 42);
-    doc.text(`Client: ${details.clientName || "N/A"}`, 20, 48);
-    doc.text(`Location: ${details.location || "N/A"}`, 20, 54);
-    doc.text(`Floors: ${details.floors <= 1 ? "G" : `G+${details.floors - 1}`}`, 20, 60);
-
-    doc.text(`Date: ${details.date}`, 130, 42);
-    doc.text(`Type: ${details.projectType}`, 130, 48);
-    doc.text(`Area: ${details.builtUpArea} sq.ft`, 130, 54);
-    doc.text(`Sq.Ft Rate: INR ${(details.sqFtRate || 0).toLocaleString()}/sq.ft`, 130, 60);
-
-    // Items Table
-    const tableData = materials.map(m => [m.name, m.category, m.quantity, m.unit, m.rate, m.total.toLocaleString()]);
-    doc.autoTable({
-      startY: 70,
-      head: [['Material', 'Category', 'Qty', 'Unit', 'Rate (INR)', 'Amount (INR)']],
-      body: tableData,
-      theme: 'grid',
-      headStyles: { fillColor: [10, 25, 47], textColor: [255, 255, 255], fontSize: 9 },
-      bodyStyles: { fontSize: 8 },
-      margin: { top: 70 }
-    });
-
-    // Summary
-    const finalY = (doc as any).lastAutoTable.finalY + 12;
-    doc.setFontSize(9);
-    doc.setTextColor(80);
-    doc.text(`Total Material Expenses (BOQ):`, 120, finalY);
-    doc.text(`INR ${summary.grandTotal.toLocaleString()}`, 190, finalY, { align: "right" });
-
-    doc.setDrawColor(220, 225, 230);
-    doc.line(120, finalY + 4, 190, finalY + 4);
-
-    const proposalValue = details.builtUpArea * (details.sqFtRate || 0) || summary.grandTotal;
-    const profit = proposalValue - summary.grandTotal;
-    
-    doc.setFontSize(10);
-    doc.setFont(undefined, 'bold');
-    doc.setTextColor(10, 25, 47);
-    doc.text(`1. Proposal Value (Estimate):`, 120, finalY + 10);
-    doc.text(`INR ${proposalValue.toLocaleString()}`, 190, finalY + 10, { align: "right" });
-
-    doc.setFontSize(10);
-    doc.setFont(undefined, 'normal');
-    doc.setTextColor(80);
-    doc.text(`2. Construction Expenses (BOQ):`, 120, finalY + 16);
-    doc.text(`INR ${summary.grandTotal.toLocaleString()}`, 190, finalY + 16, { align: "right" });
-
-    doc.setDrawColor(10, 25, 47);
-    doc.setLineWidth(0.5);
-    doc.line(120, finalY + 20, 190, finalY + 20);
-
-    doc.setFontSize(11);
-    doc.setFont(undefined, 'bold');
-    if (profit >= 0) {
-      doc.setTextColor(16, 124, 65); // Green
-    } else {
-      doc.setTextColor(220, 53, 69); // Red
-    }
-    doc.text(`Net Projected Profit (1 - 2):`, 120, finalY + 26);
-    doc.text(`INR ${profit.toLocaleString()}`, 190, finalY + 26, { align: "right" });
-
-    doc.save(`${details.projectName}_BOQ.pdf`);
-    toast.success("PDF Exported");
+  const downloadPDF = async (kind: "client" | "internal") => {
+    const logo = await loadPdfLogo();
+    const doc = kind === "client" ? buildClientQuote(estimate, logo) : buildInternalReport(estimate, logo);
+    doc.save(`${fileBase(estimate)}_${kind === "client" ? "Estimate" : "Internal_Report"}.pdf`);
+    toast.success("PDF downloaded");
   };
 
-  const exportExcel = () => {
-    const ws = XLSX.utils.json_to_sheet(materials.map(m => ({
-      Material: m.name,
-      Category: m.category,
-      Quantity: m.quantity,
-      Unit: m.unit,
-      Rate: m.rate,
-      Total: m.total
-    })));
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "BOQ");
-    XLSX.writeFile(wb, `${details.projectName}_BOQ.xlsx`);
-    toast.success("Excel exported");
+  const printClientQuote = async () => {
+    const doc = buildClientQuote(estimate, await loadPdfLogo());
+    doc.autoPrint();
+    if (!window.open(String(doc.output("bloburl")), "_blank")) {
+      toast.error("Allow pop-ups for this site to print.");
+    }
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <Button variant="ghost" size="icon" onClick={() => router.back()} className="rounded-full">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
-            <h1 className="text-2xl font-bold text-navy">Create New Estimate</h1>
+            <h1 className="text-2xl font-bold text-navy">{editId ? "Edit Estimate" : "Create New Estimate"}</h1>
             <p className="text-sm text-muted-foreground">Follow the steps to generate a professional BOQ.</p>
           </div>
         </div>
@@ -421,25 +396,25 @@ function NewEstimateForm() {
           <TabsTrigger value="details" className="group rounded-xl data-[state=active]:bg-navy data-[state=active]:text-white transition-all text-xs md:text-sm">
             <div className="flex items-center justify-center gap-2 w-full h-full">
               <span className="w-5 h-5 rounded-full border border-current flex items-center justify-center text-[10px] font-bold shrink-0 leading-none">1</span>
-              <span className="hidden group-data-[active]:inline group-data-[state=active]:inline lg:inline font-medium">Project Details</span>
+              <span className="hidden sm:group-data-[active]:inline lg:inline font-medium">Project Details</span>
             </div>
           </TabsTrigger>
           <TabsTrigger value="quantities" className="group rounded-xl data-[state=active]:bg-navy data-[state=active]:text-white transition-all text-xs md:text-sm">
             <div className="flex items-center justify-center gap-2 w-full h-full">
               <span className="w-5 h-5 rounded-full border border-current flex items-center justify-center text-[10px] font-bold shrink-0 leading-none">2</span>
-              <span className="hidden group-data-[active]:inline group-data-[state=active]:inline lg:inline font-medium">Quantities</span>
+              <span className="hidden sm:group-data-[active]:inline lg:inline font-medium">Quantities</span>
             </div>
           </TabsTrigger>
           <TabsTrigger value="pricing" className="group rounded-xl data-[state=active]:bg-navy data-[state=active]:text-white transition-all text-xs md:text-sm">
             <div className="flex items-center justify-center gap-2 w-full h-full">
               <span className="w-5 h-5 rounded-full border border-current flex items-center justify-center text-[10px] font-bold shrink-0 leading-none">3</span>
-              <span className="hidden group-data-[active]:inline group-data-[state=active]:inline lg:inline font-medium">Rates & Pricing</span>
+              <span className="hidden sm:group-data-[active]:inline lg:inline font-medium">Rates & Pricing</span>
             </div>
           </TabsTrigger>
           <TabsTrigger value="boq" className="group rounded-xl data-[state=active]:bg-navy data-[state=active]:text-white transition-all text-xs md:text-sm">
             <div className="flex items-center justify-center gap-2 w-full h-full">
               <span className="w-5 h-5 rounded-full border border-current flex items-center justify-center text-[10px] font-bold shrink-0 leading-none">4</span>
-              <span className="hidden group-data-[active]:inline group-data-[state=active]:inline lg:inline font-medium">BOQ Summary</span>
+              <span className="hidden sm:group-data-[active]:inline lg:inline font-medium">BOQ Summary</span>
             </div>
           </TabsTrigger>
         </TabsList>
@@ -454,7 +429,7 @@ function NewEstimateForm() {
                 </CardTitle>
                 <CardDescription>Enter the core details of the construction project.</CardDescription>
               </CardHeader>
-              <CardContent className="p-8">
+              <CardContent className="p-5 sm:p-8">
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
                   <div className="space-y-2">
                     <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">Project Name</Label>
@@ -500,18 +475,12 @@ function NewEstimateForm() {
                   </div>
                   <div className="space-y-2">
                     <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">Project Type</Label>
-                    <Select value={details.projectType} onValueChange={(v) => handleDetailChange('projectType', v || 'residential')}>
-                      <SelectTrigger className="h-12 border-slate-200 rounded-xl">
-                        <SelectValue placeholder="Select type" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="residential">Residential House</SelectItem>
-                        <SelectItem value="villa">Luxury Villa</SelectItem>
-                        <SelectItem value="commercial">Commercial Building</SelectItem>
-                        <SelectItem value="warehouse">Industrial Warehouse</SelectItem>
-                        <SelectItem value="interior">Interior Fit-out</SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <OptionSelect label="Project Type" value={details.projectType} options={PROJECT_TYPES} onChange={(v) => handleDetailChange('projectType', v)} />
+                  </div>
+                  <div className="space-y-2">
+                    <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">Package</Label>
+                    <OptionSelect label="Package" value={details.packageType ?? ""} options={[{ value: "", label: "Choose a package" }, ...PACKAGES]} onChange={handlePackageChange} />
+                    <p className="text-xs text-slate-500">{PACKAGES.find(p => p.value === details.packageType)?.range ?? "Fills the sq.ft rate for you"}</p>
                   </div>
                 </div>
 
@@ -523,8 +492,14 @@ function NewEstimateForm() {
                     Measurement & Structural Inputs
                   </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+                    {details.projectType !== "interior" && (
+                      <div className="space-y-2 md:col-span-2">
+                        <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">Construction On</Label>
+                        <OptionSelect label="Construction On" value={details.projectScope ?? "new"} options={PROJECT_SCOPES} onChange={handleScopeChange} />
+                      </div>
+                    )}
                     <div className="space-y-2">
-                      <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">Built-up Area (sq.ft)</Label>
+                      <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">{extension ? "New Floors Area (sq.ft)" : "Built-up Area (sq.ft)"}</Label>
                       <Input 
                         type="number" 
                         placeholder="0" 
@@ -533,6 +508,7 @@ function NewEstimateForm() {
                         value={details.builtUpArea === 0 ? "" : details.builtUpArea}
                         onChange={(e) => handleDetailChange('builtUpArea', e.target.value)}
                       />
+                      <p className="text-xs text-slate-500">{extension ? "Only the floors to be built, all added together" : "All floors added together"}</p>
                     </div>
                     <div className="space-y-2">
                       <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">Sq.Ft Rate (₹/sq.ft)</Label>
@@ -548,38 +524,30 @@ function NewEstimateForm() {
                         />
                       </div>
                     </div>
-                    <div className="space-y-2">
-                      <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">Floors Detail</Label>
-                      <Select 
-                        value={String(details.floors || 1)} 
-                        onValueChange={(v) => handleDetailChange('floors', Number(v))}
-                      >
-                        <SelectTrigger className="h-12 border-slate-200 rounded-xl font-medium">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="1">G (Ground Floor Only)</SelectItem>
-                          <SelectItem value="2">G+1 (Ground + 1 Floor)</SelectItem>
-                          <SelectItem value="3">G+2 (Ground + 2 Floors)</SelectItem>
-                          <SelectItem value="4">G+3 (Ground + 3 Floors)</SelectItem>
-                          <SelectItem value="5">G+4 (Ground + 4 Floors)</SelectItem>
-                          <SelectItem value="6">G+5 (Ground + 5 Floors)</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">Foundation Type</Label>
-                      <Select value={details.foundationType} onValueChange={(v) => handleDetailChange('foundationType', v || 'Isolated Footing')}>
-                        <SelectTrigger className="h-12 border-slate-200 rounded-xl">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="Isolated Footing">Isolated Footing</SelectItem>
-                          <SelectItem value="Raft Foundation">Raft Foundation</SelectItem>
-                          <SelectItem value="Pile Foundation">Pile Foundation</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
+                    {details.projectType !== "interior" && (
+                      <>
+                        {extension && (
+                          <div className="space-y-2">
+                            <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">Already Built</Label>
+                            <OptionSelect label="Already Built" value={String(details.existingFloors ?? 1)} options={EXISTING_FLOOR_OPTIONS} onChange={(v) => handleDetailChange('existingFloors', Number(v))} />
+                          </div>
+                        )}
+                        <div className="space-y-2">
+                          <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">{extension ? "Floors To Add" : "Floors"}</Label>
+                          <OptionSelect label="Floors" value={String(details.floors || 1)} options={extension ? ADDED_FLOOR_OPTIONS : NEW_FLOOR_OPTIONS} onChange={(v) => handleDetailChange('floors', Number(v))} />
+                          {extension && <p className="text-xs text-slate-500">{floorsLabel(details)}</p>}
+                        </div>
+                        <div className="space-y-2">
+                          <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">Foundation</Label>
+                          <OptionSelect
+                            label="Foundation"
+                            value={details.foundationType}
+                            options={(extension ? EXISTING_FOUNDATIONS : NEW_FOUNDATIONS).map(f => ({ value: f, label: f }))}
+                            onChange={(v) => handleDetailChange('foundationType', v)}
+                          />
+                        </div>
+                      </>
+                    )}
                     <div className="space-y-2 group">
                       <div className="flex items-center justify-between h-full bg-slate-50 p-4 rounded-xl border border-slate-100">
                         <Label className="text-sm font-medium cursor-pointer">Staircase Included?</Label>
@@ -590,6 +558,12 @@ function NewEstimateForm() {
                       </div>
                     </div>
                   </div>
+                  {extension && details.projectType !== "interior" && (
+                    <p className="mt-6 flex gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-4">
+                      <TriangleAlert className="w-5 h-5 shrink-0" />
+                      Before quoting, get a structural engineer to check that the existing foundation, columns and slab can carry the new floors.
+                    </p>
+                  )}
                 </div>
               </CardContent>
               <CardFooter className="bg-slate-50/50 p-8 flex justify-end gap-3 rounded-b-2xl">
@@ -615,7 +589,7 @@ function NewEstimateForm() {
               <CardHeader className="px-8 py-6 border-b border-slate-50 flex flex-row items-center justify-between">
                 <div>
                   <CardTitle className="text-navy">Auto-Calculated Material Quantities</CardTitle>
-                  <CardDescription>Based on {details.builtUpArea} sq.ft {details.projectType} thumb rules.</CardDescription>
+                  <CardDescription>{projectTypeLabel(details.projectType)}, {formatNumber(details.builtUpArea)} sq.ft, {floorsLabel(details)}. Changing the area, floors or foundation recalculates these.</CardDescription>
                 </div>
                 <Badge variant="outline" className="text-gold border-gold/30 bg-gold/5 px-4 py-1">
                   Adjustable Fields
@@ -759,7 +733,7 @@ function NewEstimateForm() {
                                   </div>
                                 </div>
 
-                                <DialogFooter className="pt-4 gap-2 flex justify-end">
+                                <DialogFooter className="pt-4 gap-2 flex justify-end bg-transparent border-none">
                                   <DialogClose render={<Button type="button" variant="outline" className="border-white/10 text-white hover:bg-white/5 rounded-xl h-11 px-4" />}>
                                     Cancel
                                   </DialogClose>
@@ -776,7 +750,7 @@ function NewEstimateForm() {
                   </Table>
                 </div>
               </CardContent>
-              <CardFooter className="bg-slate-50/50 p-8 flex justify-between rounded-b-2xl">
+              <CardFooter className="bg-slate-50/50 p-5 sm:p-8 flex flex-wrap gap-3 justify-between rounded-b-2xl">
                 <Button variant="outline" size="lg" className="rounded-xl" onClick={() => setActiveTab("details")}>
                   <ArrowLeft className="mr-2 w-4 h-4" /> Back to Details
                 </Button>
@@ -789,17 +763,29 @@ function NewEstimateForm() {
 
           <TabsContent value="pricing" className="animate-in fade-in slide-in-from-bottom-4 duration-500">
             <Card className="border-none shadow-sm premium-shadow">
-              <CardHeader className="px-8 py-6 border-b border-slate-50 flex flex-row items-center justify-between">
-                <div>
+              <CardHeader className="px-5 sm:px-8 py-6 border-b border-slate-50 flex flex-wrap items-center justify-between gap-6">
+                <div className="max-w-xl">
                   <CardTitle className="text-navy flex items-center gap-2">
                     <IndianRupee className="w-5 h-5 text-gold" />
-                    Market Rates & Pricing Entry
+                    Material Prices
                   </CardTitle>
-                  <CardDescription>Enter current market rates for each material.</CardDescription>
+                  <CardDescription className="mt-1">
+                    {rateMode === "auto"
+                      ? `Live prices for ${rateCity}${details.ratesAppliedAt ? `, added ${format(new Date(details.ratesAppliedAt), "d MMM yyyy, h:mm a")}` : ""}. Locked prices are live; you can type the others.`
+                      : "Type your own price for each material."}
+                  </CardDescription>
+                  <div className="flex flex-wrap items-center gap-3 mt-4">
+                    <RateModeToggle mode={rateMode} onChange={handleRateModeChange} />
+                    {rateMode === "auto" && (
+                      <Button variant="outline" className="h-11 rounded-xl" onClick={handleGetLatest} disabled={liveStatus === "loading"}>
+                        <RefreshCw className={cn("w-4 h-4 mr-2", liveStatus === "loading" && "animate-spin")} /> Get latest prices
+                      </Button>
+                    )}
+                  </div>
                 </div>
-                <div className="text-right">
-                  <p className="text-xs text-muted-foreground uppercase font-bold tracking-wider mb-1">Total Material Cost</p>
-                  <p className="text-2xl font-black text-navy">₹{summary.materialTotal.toLocaleString()}</p>
+                <div className="sm:text-right">
+                  <p className="text-xs text-muted-foreground font-semibold mb-1">Total material cost</p>
+                  <p className="text-2xl font-black text-navy">{formatINR(summary.materialTotal)}</p>
                 </div>
               </CardHeader>
               <CardContent className="p-0">
@@ -808,7 +794,7 @@ function NewEstimateForm() {
                     <TableHeader>
                       <TableRow className="bg-slate-50/80 hover:bg-slate-50/80">
                         <TableHead className="pl-8 font-bold text-navy h-14">Material</TableHead>
-                        <TableHead className="font-bold text-navy">Category</TableHead>
+                        <TableHead className="hidden sm:table-cell font-bold text-navy">Category</TableHead>
                         <TableHead className="font-bold text-navy text-right">Qty / Unit</TableHead>
                         <TableHead className="font-bold text-navy">Rate (₹)</TableHead>
                         <TableHead className="text-right pr-8 font-bold text-navy">Amount (₹)</TableHead>
@@ -818,28 +804,67 @@ function NewEstimateForm() {
                       {materials.map((item) => (
                         <TableRow key={item.id} className="hover:bg-slate-50/50 transition-colors">
                           <TableCell className="pl-8 font-medium text-navy">{item.name}</TableCell>
-                          <TableCell className="text-slate-500 text-sm italic">{item.category}</TableCell>
+                          <TableCell className="hidden sm:table-cell text-slate-500 text-sm italic">{item.category}</TableCell>
                           <TableCell className="text-right text-navy font-medium">{item.quantity} <span className="text-[10px] text-slate-400 font-normal">{item.unit}</span></TableCell>
                           <TableCell>
-                            <div className="flex items-center gap-2">
-                              <span className="text-slate-400 font-medium">₹</span>
-                              <Input 
-                                type="number" 
-                                min="0"
-                                className="w-28 h-10 border-slate-200 rounded-lg font-bold text-navy"
-                                value={item.rate === 0 ? "" : item.rate}
-                                onChange={(e) => handleMaterialChange(item.id, 'rate', e.target.value)}
-                              />
-                            </div>
+                            {rateMode === "auto" && liveRateOf(item) ? (
+                              <div>
+                                <span className="inline-flex items-center gap-1.5 font-bold text-navy">
+                                  ₹{formatNumber(item.rate, 2)} <Lock aria-label="Live price" className="w-3 h-3 text-emerald-600" />
+                                </span>
+                                <span className="block text-xs text-slate-500">
+                                  {liveRateOf(item)?.approx ? "approx. " : ""}₹{formatNumber(liveRateOf(item)!.min, 2)} – {formatNumber(liveRateOf(item)!.max, 2)}
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-2">
+                                <span className="text-slate-400 font-medium">₹</span>
+                                <Input 
+                                  type="number" 
+                                  min="0"
+                                  step="any"
+                                  aria-label={`${item.name} rate`}
+                                  className="w-28 h-10 border-slate-200 rounded-lg font-bold text-navy"
+                                  value={item.rate === 0 ? "" : item.rate}
+                                  onChange={(e) => handleMaterialChange(item.id, 'rate', e.target.value)}
+                                />
+                              </div>
+                            )}
                           </TableCell>
-                          <TableCell className="text-right pr-8 font-bold text-navy">₹{(item.quantity * item.rate).toLocaleString()}</TableCell>
+                          <TableCell className="text-right pr-8 font-bold text-navy">{formatINR(item.quantity * item.rate)}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
                   </Table>
                 </div>
+                <div className="px-5 sm:px-8 py-8 border-t border-slate-100">
+                  <h3 className="text-lg font-bold text-navy">Labour and other costs</h3>
+                  <p className="text-sm text-slate-500 mt-1 mb-6">These are added to your expenses. The client never sees them.</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {COST_FIELDS.filter(f => !f.extensionOnly || extension).map(f => (
+                      <div key={f.key} className="space-y-1.5">
+                        <Label htmlFor={`cost-${f.key}`} className="text-sm font-semibold text-navy">
+                          {f.label} <span className="font-normal text-slate-500">({f.unit})</span>
+                        </Label>
+                        <Input
+                          id={`cost-${f.key}`}
+                          type="number"
+                          min="0"
+                          step="any"
+                          placeholder="0"
+                          className={cn("h-12 rounded-xl font-bold text-navy", f.key === "labourRate" && labourMissing ? "border-amber-400" : "border-slate-200")}
+                          value={costs[f.key] || ""}
+                          onChange={(e) => handleCostChange(f.key, e.target.value)}
+                        />
+                        <p className="text-xs text-slate-500">
+                          {f.key === "labourRate" && costs.labourRate > 0 ? `Labour total ${formatINR(summary.labourCost)}` : f.hint}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </CardContent>
-              <CardFooter className="bg-slate-50/50 p-8 flex justify-between rounded-b-2xl">
+              <CardFooter className="bg-slate-50/50 p-5 sm:p-8 flex flex-wrap gap-3 justify-between rounded-b-2xl">
                 <Button variant="outline" size="lg" className="rounded-xl" onClick={() => setActiveTab("quantities")}>
                   <ArrowLeft className="mr-2 w-4 h-4" /> Back to Quantities
                 </Button>
@@ -858,9 +883,7 @@ function NewEstimateForm() {
                     <div className="absolute right-0 top-0 w-64 h-64 bg-white/5 rounded-full -mr-32 -mt-32" />
                     <div className="relative z-10">
                       <div className="flex items-center gap-3 mb-6">
-                        <div className="p-2 bg-gold rounded-lg shadow-lg">
-                          <HardHat className="text-navy w-6 h-6" />
-                        </div>
+                        <BrandMark className="w-14 h-14" />
                         <h2 className="text-2xl font-bold tracking-tight">Velon Constructions</h2>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
@@ -878,20 +901,20 @@ function NewEstimateForm() {
                         </div>
                         <div>
                           <p className="text-white/40 text-[10px] uppercase font-bold tracking-widest mb-1">Project Type</p>
-                          <p className="text-base font-semibold capitalize">{details.projectType}</p>
+                          <p className="text-base font-semibold">{projectTypeLabel(details.projectType)}{packageLabel(details) && ` (${packageLabel(details)})`}</p>
                         </div>
                         <div>
                           <p className="text-white/40 text-[10px] uppercase font-bold tracking-widest mb-1">Built-up Area</p>
-                          <p className="text-base font-semibold">{details.builtUpArea} sq.ft</p>
+                          <p className="text-base font-semibold">{formatNumber(details.builtUpArea)} sq.ft</p>
                         </div>
                         <div>
                           <p className="text-white/40 text-[10px] uppercase font-bold tracking-widest mb-1">Sq.Ft Rate</p>
-                          <p className="text-base font-semibold">₹{(details.sqFtRate || 0).toLocaleString()}/sq.ft</p>
+                          <p className="text-base font-semibold">{details.sqFtRate ? `${formatINR(details.sqFtRate)}/sq.ft` : "Not set"}</p>
                         </div>
                         <div>
                           <p className="text-white/40 text-[10px] uppercase font-bold tracking-widest mb-1">Floors</p>
                           <p className="text-base font-semibold">
-                            {details.floors <= 1 ? "G" : `G+${details.floors - 1}`}
+                            {floorsLabel(details)}
                           </p>
                         </div>
                         <div>
@@ -926,9 +949,9 @@ function NewEstimateForm() {
                                 </div>
                               </TableCell>
                               <TableCell className="text-slate-500 text-xs">{m.unit}</TableCell>
-                              <TableCell className="text-navy font-semibold text-xs">{m.quantity}</TableCell>
-                              <TableCell className="text-navy text-xs italic">₹{m.rate}</TableCell>
-                              <TableCell className="text-right pr-8 font-bold text-navy">₹{m.total.toLocaleString()}</TableCell>
+                              <TableCell className="text-navy font-semibold text-xs">{formatNumber(m.quantity, 2)}</TableCell>
+                              <TableCell className="text-navy text-xs italic">₹{formatNumber(m.rate, 2)}</TableCell>
+                              <TableCell className="text-right pr-8 font-bold text-navy">{formatINR(m.quantity * m.rate)}</TableCell>
                             </TableRow>
                           ))}
                         </TableBody>
@@ -936,73 +959,70 @@ function NewEstimateForm() {
                     </div>
                   </CardContent>
                   <div className="p-8 border-t border-slate-50 bg-slate-50/20 flex flex-col gap-3 rounded-b-2xl">
-                    <div className="flex justify-between items-center text-sm">
-                      <span className="text-slate-500">Material Subtotal</span>
-                      <span className="font-semibold text-navy">₹{summary.materialTotal.toLocaleString()}</span>
-                    </div>
-                    <div className="flex justify-between items-center text-sm">
-                      <span className="text-slate-500">Labour & Transportation</span>
-                      <span className="font-semibold text-navy">₹{(summary.labourCost + summary.transportation).toLocaleString()}</span>
-                    </div>
-                    <div className="flex justify-between items-center text-sm">
-                      <span className="text-slate-500">BOQ Buffer & Contractor Margin</span>
-                      <span className="font-semibold text-navy">
-                        ₹{(summary.grandTotal - (summary.materialTotal + summary.labourCost + summary.transportation)).toLocaleString()}
-                      </span>
-                    </div>
-                    
+                    {[
+                      ["Materials", summary.materialTotal],
+                      [`Wastage (${summary.wastage}%)`, (summary.materialTotal * summary.wastage) / 100],
+                      ["Labour", summary.labourCost],
+                      ["Transport", summary.transportation],
+                      ...(extension ? [["Existing building work", summary.existingWork ?? 0]] : []),
+                      ["Miscellaneous", summary.miscellaneous],
+                    ].map(([label, value]) => (
+                      <div key={label} className="flex justify-between items-center gap-4 text-sm">
+                        <span className="text-slate-500">{label}</span>
+                        <span className="font-semibold text-navy">{formatINR(Number(value))}</span>
+                      </div>
+                    ))}
+
                     <div className="h-px bg-slate-200/60 my-2" />
 
-                    <div className="flex justify-between items-center text-sm pt-1">
-                      <span className="text-slate-500 font-semibold">1. Project Proposal Value (Estimate)</span>
-                      <span className="font-bold text-navy">
-                        ₹{(details.builtUpArea * (details.sqFtRate || 0) || summary.grandTotal).toLocaleString()}
+                    <div className="flex justify-between items-center gap-4 text-sm pt-1">
+                      <span className="text-slate-500 font-semibold">1. Client price</span>
+                      <span className="font-bold text-navy">{formatINR(getProposalValue(estimate))}</span>
+                    </div>
+                    <div className="flex justify-between items-center gap-4 text-sm">
+                      <span className="text-slate-500 font-semibold">2. Total expenses</span>
+                      <span className="font-bold text-slate-700">{formatINR(getExpenses(estimate))}</span>
+                    </div>
+
+                    <div className="flex justify-between items-center gap-4 pt-4 border-t border-navy/10 mt-2">
+                      <span className="text-base font-extrabold text-navy">{labourMissing ? "Balance before labour" : "Projected profit"} (1 - 2)</span>
+                      <span className={cn("text-xl font-black tracking-tight", profit < 0 ? "text-rose-600" : labourMissing ? "text-amber-700" : "text-emerald-600")}>
+                        {formatINR(profit)}
                       </span>
                     </div>
-                    <div className="flex justify-between items-center text-sm">
-                      <span className="text-slate-500 font-semibold">2. Total Construction Expenses (BOQ)</span>
-                      <span className="font-bold text-slate-700">
-                        ₹{summary.grandTotal.toLocaleString()}
-                      </span>
-                    </div>
-                    
-                    <div className="flex justify-between items-center pt-4 border-t border-navy/10 mt-2">
-                       <span className="text-base font-extrabold text-navy">Net Projected Profit (1 - 2)</span>
-                       <span className={cn(
-                         "text-xl font-black tracking-tight",
-                         ((details.builtUpArea * (details.sqFtRate || 0) || summary.grandTotal) - summary.grandTotal) >= 0 
-                           ? "text-emerald-600" 
-                           : "text-rose-600"
-                       )}>
-                         ₹{((details.builtUpArea * (details.sqFtRate || 0) || summary.grandTotal) - summary.grandTotal).toLocaleString()}
-                       </span>
-                    </div>
+                    {labourMissing && (
+                      <p className="flex gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-4">
+                        <TriangleAlert className="w-5 h-5 shrink-0" />
+                        <span>
+                          Labour is not entered, so this is not your real profit.{" "}
+                          <button type="button" className="font-bold underline" onClick={() => setActiveTab("pricing")}>Add labour rate</button>
+                        </span>
+                      </p>
+                    )}
                   </div>
                 </Card>
               </div>
 
               <div className="space-y-6">
-                <div className="grid grid-cols-1 gap-4">
-                   <Button 
-                    className="w-full h-14 bg-navy hover:bg-navy/90 text-white rounded-xl shadow-lg border-none"
-                    onClick={exportPDF}
-                   >
-                     <Download className="w-4 h-4 mr-2" /> Download PDF BOQ
-                   </Button>
-                   <Button 
-                    variant="outline" 
-                    className="w-full h-14 border-slate-200 rounded-xl bg-white hover:bg-slate-50"
-                    onClick={exportExcel}
-                   >
-                     <Share2 className="w-4 h-4 mr-2" /> Export to Excel
-                   </Button>
-                   <Button 
-                    variant="outline" 
-                    className="w-full h-14 border-slate-200 rounded-xl bg-white hover:bg-slate-50"
-                    onClick={() => window.print()}
-                   >
-                     <Printer className="w-4 h-4 mr-2" /> Print Estimate
-                   </Button>
+                <div className="bg-white rounded-2xl premium-shadow p-5 space-y-3">
+                  <h3 className="font-bold text-navy">For the client</h3>
+                  <p className="text-sm text-slate-500">Shows the price and material quantities. No rates, costs or profit.</p>
+                  <Button className="w-full h-12 bg-navy hover:bg-navy/90 text-white rounded-xl" onClick={() => downloadPDF("client")}>
+                    <Download className="w-4 h-4 mr-2" /> Download client PDF
+                  </Button>
+                  <Button variant="outline" className="w-full h-12 rounded-xl" onClick={printClientQuote}>
+                    <Printer className="w-4 h-4 mr-2" /> Print client PDF
+                  </Button>
+                </div>
+                <div className="bg-white rounded-2xl premium-shadow p-5 space-y-3">
+                  <h3 className="font-bold text-navy">For Velon only</h3>
+                  <p className="text-sm text-slate-500">Includes rates, expenses and profit. Do not send to clients.</p>
+                  <Button variant="outline" className="w-full h-12 rounded-xl" onClick={() => downloadPDF("internal")}>
+                    <Lock className="w-4 h-4 mr-2" /> Internal PDF
+                  </Button>
+                  <Button variant="outline" className="w-full h-12 rounded-xl" onClick={() => { exportExcel(estimate); toast.success("Excel downloaded"); }}>
+                    <FileSpreadsheet className="w-4 h-4 mr-2" /> Internal Excel
+                  </Button>
                 </div>
               </div>
             </div>

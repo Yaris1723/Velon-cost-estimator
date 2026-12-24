@@ -10,7 +10,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
 import { format } from "date-fns";
-import { cn } from "@/lib/utils";
+import { floorsLabel, getExpenses, getProfit, getProposalValue, isLabourMissing } from "@/lib/estimate";
+import { cn, formatINR } from "@/lib/utils";
 
 function EstimatesListContent() {
   const router = useRouter();
@@ -28,7 +29,7 @@ function EstimatesListContent() {
 
   return (
     <div className="space-y-8">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-navy">
             {isBOQView ? "BOQ Reports" : "Saved Estimates"}
@@ -85,21 +86,26 @@ function EstimatesListContent() {
                   <div className="bg-slate-50 p-3 rounded-xl mb-4 text-xs space-y-1.5 text-slate-700">
                     <div className="flex justify-between">
                       <span className="text-slate-400">Proposal Value:</span>
-                      <span className="font-bold text-navy">₹{(estimate.details.sqFtRate ? estimate.details.builtUpArea * estimate.details.sqFtRate : estimate.summary.grandTotal).toLocaleString()}</span>
+                      <span className="font-bold text-navy">{formatINR(getProposalValue(estimate))}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-slate-400">Expenses (BOQ):</span>
-                      <span className="font-semibold text-slate-600">₹{estimate.summary.grandTotal.toLocaleString()}</span>
+                      <span className="font-semibold text-slate-600">{formatINR(getExpenses(estimate))}</span>
                     </div>
                     <div className="flex justify-between border-t border-slate-200/60 pt-1">
                       <span className="text-slate-400">Est. Profit:</span>
-                      <span className={cn("font-bold", (estimate.details.sqFtRate ? (estimate.details.builtUpArea * estimate.details.sqFtRate - estimate.summary.grandTotal) : 0) >= 0 ? "text-emerald-600" : "text-rose-600")}>
-                        ₹{((estimate.details.sqFtRate ? estimate.details.builtUpArea * estimate.details.sqFtRate : estimate.summary.grandTotal) - estimate.summary.grandTotal).toLocaleString()}
+                      <span className={cn("font-bold", getProfit(estimate) >= 0 ? "text-emerald-600" : "text-rose-600")}>
+                        {formatINR(getProfit(estimate))}
                       </span>
                     </div>
                   </div>
 
+                  {isLabourMissing(estimate) && (
+                    <p className="text-xs font-medium text-amber-700 mb-4">Labour not entered, so real profit is lower.</p>
+                  )}
+
                   <div className="space-y-3 mb-4">
+                    <div className="text-xs text-slate-500">{floorsLabel(estimate.details)}</div>
                     <div className="flex items-center gap-2 text-xs text-slate-400">
                       <MapPin className="w-3.5 h-3.5" />
                       {estimate.details.location}

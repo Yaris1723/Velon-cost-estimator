@@ -1,12 +1,18 @@
 "use client";
 
 import React, { useState } from "react";
-import { TrendingUp, Save, History, Search, Plus, Trash2 } from "lucide-react";
-import { MATERIAL_CATEGORIES, MATERIAL_UNITS, INITIAL_RATES } from "@/lib/constants";
+import { TrendingUp, History, Search, Plus, Trash2, RefreshCw, Lock, ExternalLink, TriangleAlert } from "lucide-react";
+import { format } from "date-fns";
+import { INITIAL_RATES } from "@/lib/constants";
+import { LIBRARY_MATERIALS } from "@/lib/estimate";
+import { RATE_CITIES } from "@/lib/live-rates";
+import { cn, formatNumber } from "@/lib/utils";
+import OptionSelect from "@/components/OptionSelect";
+import RateModeToggle from "@/components/RateModeToggle";
 import { useEstimateStore } from "@/store/useEstimateStore";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { 
   Table, 
   TableBody, 
@@ -28,26 +34,31 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 
-const MATERIAL_KEY_TO_CATEGORY: Record<string, string> = {
-  cement: MATERIAL_CATEGORIES.CEMENT,
-  steel: MATERIAL_CATEGORIES.STEEL,
-  sand: MATERIAL_CATEGORIES.SAND,
-  mSand: MATERIAL_CATEGORIES.MSAND,
-  jalli40: MATERIAL_CATEGORIES.JALLI_40,
-  jalli20: MATERIAL_CATEGORIES.JALLI_20,
-  jalli12: MATERIAL_CATEGORIES.JALLI_12,
-  bricks: MATERIAL_CATEGORIES.MASONRY,
-  tiles: MATERIAL_CATEGORIES.FINISHING,
-  paint: MATERIAL_CATEGORIES.FINISHING,
-  putty: MATERIAL_CATEGORIES.FINISHING,
-  electrical: MATERIAL_CATEGORIES.ELECTRICAL,
-  plumbing: MATERIAL_CATEGORIES.PLUMBING,
-  doors: "Woodwork",
-  windows: "Fabrication",
-};
+const CITY_OPTIONS = RATE_CITIES.map((city) => ({ value: city, label: city }));
+
+/** Saves on leaving the box, so the history gets one entry and not one per key press. */
+function RateInput({ name, rate, onSave }: { name: string; rate: number; onSave: (rate: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <Input
+      type="number"
+      min="0"
+      step="any"
+      aria-label={`${name} rate`}
+      className="w-32 h-11 border-slate-200 text-right font-bold text-navy rounded-lg focus:border-gold transition-all"
+      value={draft ?? (rate === 0 ? "" : rate)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        if (draft !== null) onSave(Math.max(0, Number(draft) || 0));
+        setDraft(null);
+      }}
+      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+    />
+  );
+}
 
 export default function MarketRates() {
-  const { rateLibrary, updateRateLibrary, customMaterials, addCustomMaterialRate, deleteCustomMaterialRate } = useEstimateStore();
+  const { rateLibrary, updateRateLibrary, customMaterials, addCustomMaterialRate, deleteCustomMaterialRate, rateMode, rateCity, live, liveStatus, rateHistory, setRateMode, setRateCity, fetchLiveRates } = useEstimateStore();
   const [search, setSearch] = useState("");
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -55,13 +66,14 @@ export default function MarketRates() {
   const [newUnit, setNewUnit] = useState("Nos");
   const [newRate, setNewRate] = useState(0);
 
+  const liveForCity = live?.city === rateCity ? live : null;
+  const isAuto = rateMode === "auto";
+
   const displayRates = [
-    ...Object.keys(INITIAL_RATES).map(key => ({
-      key,
-      name: key.replace(/([A-Z0-9])/g, ' $1'),
-      category: MATERIAL_KEY_TO_CATEGORY[key] || 'General',
-      unit: MATERIAL_UNITS[key] || 'Unit',
-      rate: rateLibrary[key] ?? INITIAL_RATES[key],
+    { key: "labour", name: "Labour", category: "Labour", unit: "Sq.ft", rate: rateLibrary.labour ?? 0, isCustom: false, id: undefined as string | undefined },
+    ...LIBRARY_MATERIALS.map(m => ({
+      ...m,
+      rate: rateLibrary[m.key] ?? INITIAL_RATES[m.key],
       isCustom: false,
       id: undefined as string | undefined
     })),
@@ -81,8 +93,9 @@ export default function MarketRates() {
     item.category.toLowerCase().includes(search.toLowerCase())
   );
 
-  const handleRateChange = (key: string, value: string) => {
-    updateRateLibrary(key, value === "" ? 0 : Math.max(0, Number(value)));
+  const handleRefresh = async () => {
+    if (await fetchLiveRates()) toast.success(`Latest ${rateCity} prices loaded.`);
+    else toast.error("Could not load live prices. Please try again later.");
   };
 
   const handleAddMaterial = (e: React.FormEvent) => {
@@ -104,16 +117,12 @@ export default function MarketRates() {
     setNewRate(0);
   };
 
-  const saveRates = () => {
-    toast.success("Default market rates updated and persisted!");
-  };
-
   return (
     <div className="space-y-8 animate-in fade-in duration-500">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-navy">Market Rates</h1>
-          <p className="text-muted-foreground mt-1">Manage global default pricing for Velon Constructions.</p>
+          <p className="text-muted-foreground mt-1">Prices used when you start a new estimate. Saved estimates do not change.</p>
         </div>
         <div className="flex items-center gap-3">
           <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
@@ -176,7 +185,7 @@ export default function MarketRates() {
                     required
                   />
                 </div>
-                <DialogFooter className="pt-4 gap-2 flex justify-end">
+                <DialogFooter className="pt-4 gap-2 flex justify-end bg-transparent border-none">
                   <DialogClose render={<Button type="button" variant="outline" className="border-white/10 text-white hover:bg-white/5 rounded-xl h-11 px-4" />}>
                     Cancel
                   </DialogClose>
@@ -187,20 +196,58 @@ export default function MarketRates() {
               </form>
             </DialogContent>
           </Dialog>
-          <Button className="bg-navy text-white rounded-xl h-12 px-8" onClick={saveRates}>
-            <Save className="w-4 h-4 mr-2" /> Save Global Rates
-          </Button>
         </div>
       </div>
 
+      <Card className="border-none premium-shadow px-5 sm:px-8 py-6">
+        <div className="flex flex-wrap items-start gap-6">
+          <div className="space-y-2">
+            <p className="text-sm font-semibold text-navy">Price mode</p>
+            <RateModeToggle mode={rateMode} onChange={setRateMode} />
+          </div>
+          {isAuto && (
+            <>
+              <div className="space-y-2 w-full sm:w-48">
+                <p className="text-sm font-semibold text-navy">City</p>
+                <OptionSelect label="City" value={rateCity} options={CITY_OPTIONS} onChange={setRateCity} />
+              </div>
+              <Button variant="outline" className="h-12 rounded-xl px-5 sm:mt-7" onClick={handleRefresh} disabled={liveStatus === "loading"}>
+                <RefreshCw className={cn("w-4 h-4 mr-2", liveStatus === "loading" && "animate-spin")} />
+                {liveStatus === "loading" ? "Loading..." : "Refresh now"}
+              </Button>
+            </>
+          )}
+        </div>
+        <div className="text-sm text-slate-600" aria-live="polite">
+          {!isAuto && "Manual: type your own prices below. They save when you leave the box."}
+          {isAuto && liveForCity && (
+            <p>
+              Checked {format(new Date(liveForCity.fetchedAt), "d MMM yyyy, h:mm a")}. The source lists these as {liveForCity.sourceUpdated} prices.{" "}
+              <a href={liveForCity.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-navy underline">
+                View source <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+              <span className="block mt-1 text-slate-500">These are market averages. Confirm with your supplier, including GST and delivery, before a final quote.</span>
+            </p>
+          )}
+          {isAuto && liveStatus === "error" && (
+            <p className="flex gap-2 mt-2 text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">
+              <TriangleAlert className="w-5 h-5 shrink-0" />
+              {liveForCity
+                ? "Could not reach the price site. Showing the last live prices received."
+                : `No live prices for ${rateCity} yet. Your manual prices are being used.`}
+            </p>
+          )}
+        </div>
+      </Card>
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <Card className="lg:col-span-2 border-none shadow-sm premium-shadow">
-          <CardHeader className="border-b border-slate-50 flex flex-row items-center justify-between px-8 py-6">
+          <CardHeader className="border-b border-slate-50 flex flex-wrap items-center justify-between gap-4 px-5 sm:px-8 py-6">
             <CardTitle className="text-navy flex items-center gap-2">
               <TrendingUp className="w-5 h-5 text-gold" />
-              Standard Pricing List
+              Price list
             </CardTitle>
-            <div className="relative w-64">
+            <div className="relative w-full sm:w-64">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <Input 
                 placeholder="Search materials..." 
@@ -216,7 +263,7 @@ export default function MarketRates() {
                 <TableHeader>
                   <TableRow className="bg-slate-50/50 hover:bg-slate-50/50">
                     <TableHead className="pl-8 h-14 font-bold text-navy text-xs uppercase tracking-wider">Material</TableHead>
-                    <TableHead className="font-bold text-navy text-xs uppercase tracking-wider">Category</TableHead>
+                    <TableHead className="hidden sm:table-cell font-bold text-navy text-xs uppercase tracking-wider">Category</TableHead>
                     <TableHead className="font-bold text-navy text-xs uppercase tracking-wider">Unit</TableHead>
                     <TableHead className="font-bold text-navy text-xs uppercase tracking-wider text-right pr-8">Default Rate (₹)</TableHead>
                   </TableRow>
@@ -224,11 +271,11 @@ export default function MarketRates() {
                 <TableBody>
                   {filtered.map((item) => (
                     <TableRow key={item.key} className="hover:bg-slate-50/30 transition-colors border-slate-50">
-                      <TableCell className="pl-8 py-4 font-medium capitalize text-navy flex items-center gap-2">
+                      <TableCell className="pl-8 py-4 font-medium text-navy">
                         {item.name}
                         {item.isCustom && <Badge className="bg-gold/20 text-gold hover:bg-gold/20 border-none font-bold text-[9px] px-1.5 py-0.5 rounded-md">Custom</Badge>}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="hidden sm:table-cell">
                          <span className="text-xs text-slate-400 italic">
                            {item.category}
                          </span>
@@ -238,14 +285,22 @@ export default function MarketRates() {
                       </TableCell>
                       <TableCell className="text-right pr-8">
                         <div className="flex items-center justify-end gap-3">
-                           <span className="text-slate-400">₹</span>
-                           <Input 
-                              type="number" 
-                              className="w-32 h-11 border-slate-200 text-right font-bold text-navy rounded-lg focus:border-gold transition-all"
-                              value={item.rate === 0 ? "" : item.rate}
-                              onChange={(e) => handleRateChange(item.key, e.target.value)}
-                              min="0"
-                           />
+                           {isAuto && liveForCity?.rates[item.key] ? (
+                             <div>
+                               <span className="inline-flex items-center gap-1.5 font-bold text-navy">
+                                 ₹{formatNumber(liveForCity.rates[item.key].rate, 2)} <Lock aria-label="Live price" className="w-3 h-3 text-emerald-600" />
+                               </span>
+                               <span className="block text-xs text-slate-500">
+                                 {liveForCity.rates[item.key].approx ? "approx. " : ""}₹{formatNumber(liveForCity.rates[item.key].min, 2)} – {formatNumber(liveForCity.rates[item.key].max, 2)}
+                               </span>
+                             </div>
+                           ) : (
+                             <>
+                               {isAuto && <span className="text-xs text-slate-500">Manual</span>}
+                               <span className="text-slate-400">₹</span>
+                               <RateInput name={item.name} rate={item.rate} onSave={(rate) => updateRateLibrary(item.key, rate)} />
+                             </>
+                           )}
                            {item.isCustom && (
                              <Button 
                                variant="ghost" 
@@ -270,47 +325,28 @@ export default function MarketRates() {
         </Card>
 
         <div className="space-y-6">
-          <Card className="border-none shadow-sm premium-shadow bg-navy text-white overflow-hidden">
-             <div className="absolute right-0 top-0 w-32 h-32 bg-white/5 rounded-full -mr-16 -mt-16" />
-             <CardHeader>
-               <CardTitle className="text-lg">Price Insights</CardTitle>
-               <CardDescription className="text-white/40">Market trends for Velon Projects</CardDescription>
-             </CardHeader>
-             <CardContent>
-                <div className="space-y-4">
-                  <div className="flex justify-between items-center p-3 bg-white/5 rounded-xl border border-white/5">
-                    <span className="text-sm">Steel (TMT)</span>
-                    <Badge className="bg-emerald-500/20 text-emerald-400 border-none">↓ 2.4% Stable</Badge>
-                  </div>
-                  <div className="flex justify-between items-center p-3 bg-white/5 rounded-xl border border-white/5">
-                    <span className="text-sm">River Sand</span>
-                    <Badge className="bg-rose-500/20 text-rose-400 border-none">↑ 1.1% High Demand</Badge>
-                  </div>
-                  <div className="flex justify-between items-center p-3 bg-white/5 rounded-xl border border-white/5">
-                    <span className="text-sm">OPC Cement</span>
-                    <Badge className="bg-gold/20 text-gold border-none">Stable</Badge>
-                  </div>
-                </div>
-             </CardContent>
-          </Card>
-
           <Card className="border-none shadow-sm premium-shadow">
             <CardHeader>
               <CardTitle className="text-lg text-navy flex items-center gap-2">
                 <History className="w-5 h-5 text-gold" />
-                Library History
+                Price changes
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-               {[1, 2, 3].map((i) => (
-                 <div key={i} className="flex items-start gap-3 pb-4 border-b border-slate-50 last:border-0 last:pb-0">
-                    <div className="w-2 h-2 rounded-full bg-gold mt-1.5" />
-                    <div>
-                      <p className="text-sm font-medium text-navy">Jalli rates synchronized</p>
-                      <p className="text-xs text-slate-400">{i}h ago by Office Staff</p>
-                    </div>
-                 </div>
-               ))}
+              {rateHistory.length === 0 && (
+                <p className="text-sm text-slate-500">No price changes yet. Changes you make, and changes in live prices, will show here.</p>
+              )}
+              {rateHistory.slice(0, 10).map((change) => (
+                <div key={change.id} className="flex items-start gap-3 pb-4 border-b border-slate-50 last:border-0 last:pb-0">
+                  <div className={cn("w-2 h-2 rounded-full mt-1.5 shrink-0", change.to > change.from ? "bg-rose-500" : "bg-emerald-500")} />
+                  <div>
+                    <p className="text-sm font-medium text-navy">
+                      {change.name}: ₹{formatNumber(change.from, 2)} → ₹{formatNumber(change.to, 2)}
+                    </p>
+                    <p className="text-xs text-slate-500">{change.source}, {format(new Date(change.at), "d MMM, h:mm a")}</p>
+                  </div>
+                </div>
+              ))}
             </CardContent>
           </Card>
         </div>
