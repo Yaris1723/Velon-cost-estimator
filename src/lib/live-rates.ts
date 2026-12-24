@@ -19,6 +19,8 @@ export interface LiveRate {
 
 export interface LiveRates {
   city: string;
+  /** Area the prices are for: the city, or the state when the source has no list for that city. */
+  region?: string;
   sourceUrl: string;
   /** Month the source says its list was updated, e.g. "December 2026". */
   sourceUpdated: string;
@@ -28,6 +30,11 @@ export interface LiveRates {
 
 export const sourceUrlFor = (city: string) =>
   `https://property.todaypricerates.com/construction-building-materials-rate-in-${city}`;
+
+export const STATE_NAME = "Tamil Nadu";
+/** The source redirects cities without their own list to this page. */
+export const STATE_SOURCE_URL =
+  "https://property.todaypricerates.com/Tamil-Nadu-construction-building-materials-rate";
 
 const TABLE_ROWS: { key: string; name: string; unit: string; divide?: number; low: number; high: number }[] = [
   { key: "cement", name: "cement", unit: "bag", low: 200, high: 800 },
@@ -57,9 +64,9 @@ const clean = (html: string) =>
 
 const toNumber = (text: string) => Number(text.replace(/,/g, "").trim());
 
-export function parseLiveRates(html: string, city: string): Pick<LiveRates, "rates" | "sourceUpdated"> {
+export function parseLiveRates(html: string, region: string): Pick<LiveRates, "rates" | "sourceUpdated"> {
   const heading = clean(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] ?? "").toLowerCase();
-  if (!heading.includes("construction materials price list") || !heading.includes(city.toLowerCase())) {
+  if (!heading.includes("construction materials price list") || !heading.includes(region.toLowerCase())) {
     throw new Error("The price page has changed or is not available.");
   }
 
