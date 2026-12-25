@@ -576,6 +576,18 @@ function NewEstimateForm() {
                       Before quoting, get a structural engineer to check that the existing foundation, columns and slab can carry the new floors.
                     </p>
                   )}
+                  <div className="mt-6 space-y-2">
+                    <Label htmlFor="client-notes" className="text-xs font-bold uppercase tracking-wider text-slate-500">Notes for the client</Label>
+                    <textarea
+                      id="client-notes"
+                      rows={4}
+                      maxLength={1500}
+                      className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm text-navy focus:outline-none focus:ring-2 focus:ring-navy/30"
+                      placeholder="Printed on the client PDF. Leave empty for the standard note."
+                      value={details.notes ?? ""}
+                      onChange={(e) => handleDetailChange("notes", e.target.value)}
+                    />
+                  </div>
                 </div>
               </CardContent>
               <CardFooter className="bg-slate-50/50 p-8 flex justify-end gap-3 rounded-b-2xl">
@@ -858,7 +870,18 @@ function NewEstimateForm() {
                 </div>
                 <div className="px-5 sm:px-8 py-8 border-t border-slate-100">
                   <h3 className="text-lg font-bold text-navy">Labour and other costs</h3>
-                  <p className="text-sm text-slate-500 mt-1 mb-6">These are added to your expenses. The client never sees them.</p>
+                  <p className="text-sm text-slate-500 mt-1 mb-4">These are added to your expenses. The client never sees them.</p>
+                  <label className="mb-6 flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 cursor-pointer">
+                    <Switch
+                      aria-label="Labour will be quoted later"
+                      checked={details.labourLater ?? false}
+                      onCheckedChange={(v) => handleDetailChange("labourLater", v)}
+                    />
+                    <span className="text-sm">
+                      <span className="block font-semibold text-navy">Labour will be quoted later</span>
+                      <span className="text-slate-500">The client PDF will say that labour, transport and lifting are not included.</span>
+                    </span>
+                  </label>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                     {COST_FIELDS.filter(f => !f.extensionOnly || extension).map(f => (
                       <div key={f.key} className="space-y-1.5">

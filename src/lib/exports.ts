@@ -164,13 +164,14 @@ export function buildClientQuote(e: Exportable, logo: string | null) {
   const { details: d, materials } = e;
   const doc = startDocument(e, "Construction Estimate", logo);
 
+  const totalLabel = d.labourLater ? "Total (without labour)" : "Total estimate";
   const price: [string, string][] = d.sqFtRate
     ? [
         ["Area", `${formatNumber(d.builtUpArea)} sq.ft`],
         ["Rate per sq.ft", rs(d.sqFtRate)],
-        ["Total estimate", rs(getProposalValue(e))],
+        [totalLabel, rs(getProposalValue(e))],
       ]
-    : [["Total estimate", rs(getProposalValue(e))]];
+    : [[totalLabel, rs(getProposalValue(e))]];
   addTotals(doc, price, [price.length - 1], lastY(doc) + 5);
 
   autoTable(doc, {
@@ -181,12 +182,17 @@ export function buildClientQuote(e: Exportable, logo: string | null) {
     theme: "grid",
     margin: { left: MARGIN, right: MARGIN },
     headStyles: { fillColor: NAVY, fontSize: 9 },
-    styles: { fontSize: 8.5, cellPadding: 1.6 },
+    styles: { fontSize: 8.5, cellPadding: materials.length > 16 ? 1 : 1.6 },
     columnStyles: { 1: { halign: "right", cellWidth: 35 }, 2: { cellWidth: 40 } },
   });
 
   const notes: [string, string][] = [];
-  if (d.projectType !== "interior") {
+  if (d.labourLater) {
+    notes.push(
+      ["Included", "Only the materials and works listed above."],
+      ["Not included", `Labour, transport and lifting charges, which will be informed later. ${d.projectType === "interior" ? "" : NOT_INCLUDED}`.trim()]
+    );
+  } else if (d.projectType !== "interior") {
     notes.push(["Included", INCLUDED], ["Not included", NOT_INCLUDED]);
   }
   if (isExtension(d)) {
@@ -195,7 +201,8 @@ export function buildClientQuote(e: Exportable, logo: string | null) {
       "Subject to a structural engineer confirming that the existing foundation, columns and slab can carry the new floors.",
     ]);
   }
-  notes.push(["Note", "This is a budget estimate. Quantities are approximate; the final price follows the site visit, drawings and agreed specification."]);
+  if (d.notes?.trim()) notes.push(["Notes", d.notes.trim()]);
+  else notes.push(["Note", "This is a budget estimate. Quantities are approximate; the final price follows the site visit, drawings and agreed specification."]);
   autoTable(doc, {
     startY: lastY(doc) + 7,
     body: notes,

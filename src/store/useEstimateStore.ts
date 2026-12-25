@@ -32,6 +32,10 @@ export interface ProjectDetails {
   ratesAppliedAt?: string;
   /** Area those live prices were for. */
   ratesRegion?: string;
+  /** Printed on the client PDF. */
+  notes?: string;
+  /** The client is told that labour, transport and lifting come later. */
+  labourLater?: boolean;
 }
 
 export interface MaterialItem {
