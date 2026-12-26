@@ -139,6 +139,15 @@ export function quantityFactor(key: string, d: ProjectDetails) {
 
 type Rule = keyof (typeof CONSTRUCTION_THUMB_RULES)["residential"];
 
+/** Velon's usual brands, filled in on new estimates and editable on each one. */
+const DEFAULT_BRANDS: Record<string, string> = {
+  cement: "Ramco / Chettinad / UltraTech",
+  steel: "Fe 500D: Vela / Amman TRY / JSW Neosteel / ARS",
+  tiles: "2 x 2 ft tiles from a verified material supplier",
+  paint: "Asian Paints / Berger / Nerolac",
+  plumbing: "CPVC: Astral / Supreme / Ashirvad / Prince",
+};
+
 const STANDARD_MATERIALS: {
   id: string; key: string; rule: Rule; name: string; category: string; round: "int" | "decimal" | "up";
 }[] = [
@@ -192,6 +201,7 @@ export function buildMaterials(
     return {
       id: m.id,
       name: old?.name ?? m.name,
+      brand: old?.brand ?? DEFAULT_BRANDS[m.key] ?? "",
       category: old?.category ?? m.category,
       unit: MATERIAL_UNITS[m.key],
       quantity,
