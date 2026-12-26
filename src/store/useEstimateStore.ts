@@ -41,6 +41,8 @@ export interface ProjectDetails {
 export interface MaterialItem {
   id: string;
   name: string;
+  /** Brands or size promised to the client, printed on the client PDF. */
+  brand?: string;
   category: string;
   unit: string;
   quantity: number;

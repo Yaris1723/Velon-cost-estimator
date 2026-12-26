@@ -164,6 +164,7 @@ export function buildClientQuote(e: Exportable, logo: string | null) {
   const { details: d, materials } = e;
   const doc = startDocument(e, "Construction Estimate", logo);
 
+  const hasBrands = materials.some((m) => m.quantity > 0 && m.brand?.trim());
   const totalLabel = d.labourLater ? "Total (without labour)" : "Total estimate";
   const price: [string, string][] = d.sqFtRate
     ? [
@@ -176,14 +177,18 @@ export function buildClientQuote(e: Exportable, logo: string | null) {
 
   autoTable(doc, {
     startY: lastY(doc) + 7,
-    head: [["Planned materials", "Quantity", "Unit"]],
+    head: [["Planned materials", ...(hasBrands ? ["Brand / specification"] : []), "Quantity", "Unit"]],
     ...otherScripts(),
-    body: materials.filter((m) => m.quantity > 0).map((m) => [m.name, formatNumber(m.quantity, 2), m.unit]),
+    body: materials.filter((m) => m.quantity > 0).map((m) => [
+      m.name, ...(hasBrands ? [m.brand || "-"] : []), formatNumber(m.quantity, 2), m.unit,
+    ]),
     theme: "grid",
     margin: { left: MARGIN, right: MARGIN },
     headStyles: { fillColor: NAVY, fontSize: 9 },
-    styles: { fontSize: 8.5, cellPadding: materials.length > 16 ? 1 : 1.6 },
-    columnStyles: { 1: { halign: "right", cellWidth: 35 }, 2: { cellWidth: 40 } },
+    styles: { fontSize: hasBrands ? 8 : 8.5, cellPadding: materials.length > 16 ? 0.95 : 1.6 },
+    columnStyles: hasBrands
+      ? { 1: { cellWidth: 72 }, 2: { halign: "right", cellWidth: 19 }, 3: { cellWidth: 24 } }
+      : { 1: { halign: "right", cellWidth: 35 }, 2: { cellWidth: 40 } },
   });
 
   const notes: [string, string][] = [];
@@ -235,7 +240,7 @@ export function buildInternalReport(e: Exportable, logo: string | null) {
     head: [["Material", "Category", "Qty", "Unit", "Rate (Rs.)", "Amount (Rs.)"]],
     ...otherScripts(),
     body: e.materials.map((m) => [
-      m.name, m.category, formatNumber(m.quantity, 2), m.unit, formatNumber(m.rate, 2), formatNumber(m.quantity * m.rate),
+      m.brand ? `${m.name} (${m.brand})` : m.name, m.category, formatNumber(m.quantity, 2), m.unit, formatNumber(m.rate, 2), formatNumber(m.quantity * m.rate),
     ]),
     theme: "grid",
     margin: { left: MARGIN, right: MARGIN },
@@ -263,16 +268,16 @@ export function exportExcel(e: Exportable) {
     ["Floors", floorsLabel(e.details)],
     ["Area (sq.ft)", e.details.builtUpArea],
     [],
-    ["Material", "Category", "Quantity", "Unit", "Rate", "Amount"],
-    ...e.materials.map((m) => [m.name, m.category, m.quantity, m.unit, m.rate, Math.round(m.quantity * m.rate)]),
+    ["Material", "Brand / specification", "Category", "Quantity", "Unit", "Rate", "Amount"],
+    ...e.materials.map((m) => [m.name, m.brand ?? "", m.category, m.quantity, m.unit, m.rate, Math.round(m.quantity * m.rate)]),
     [],
-    ...expenseRows(e).map(([label, value]) => [label, "", "", "", "", Math.round(value)]),
-    ["Total expenses", "", "", "", "", getExpenses(e)],
-    ["Client price", "", "", "", "", getProposalValue(e)],
-    [isLabourMissing(e) ? "Balance (labour NOT entered)" : "Projected profit", "", "", "", "", getProfit(e)],
+    ...expenseRows(e).map(([label, value]) => [label, "", "", "", "", "", Math.round(value)]),
+    ["Total expenses", "", "", "", "", "", getExpenses(e)],
+    ["Client price", "", "", "", "", "", getProposalValue(e)],
+    [isLabourMissing(e) ? "Balance (labour NOT entered)" : "Projected profit", "", "", "", "", "", getProfit(e)],
   ];
   const sheet = XLSX.utils.aoa_to_sheet(rows);
-  sheet["!cols"] = [{ wch: 30 }, { wch: 16 }, { wch: 10 }, { wch: 14 }, { wch: 10 }, { wch: 14 }];
+  sheet["!cols"] = [{ wch: 30 }, { wch: 42 }, { wch: 16 }, { wch: 10 }, { wch: 14 }, { wch: 10 }, { wch: 14 }];
   const book = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book, sheet, "BOQ");
   XLSX.writeFile(book, `${fileBase(e)}_Internal_BOQ.xlsx`);

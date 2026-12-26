@@ -279,7 +279,7 @@ function NewEstimateForm() {
     updateDetails(rate ? { packageType, sqFtRate: rate } : { packageType });
   };
 
-  const handleMaterialChange = (id: string, field: 'quantity' | 'rate' | 'category' | 'name', value: string | number) => {
+  const handleMaterialChange = (id: string, field: 'quantity' | 'rate' | 'category' | 'name' | 'brand', value: string | number) => {
     let sanitizedValue = value;
     if (field === 'quantity' || field === 'rate') {
       if (value === "") {
@@ -625,6 +625,7 @@ function NewEstimateForm() {
                     <TableHeader>
                       <TableRow className="bg-slate-50/80 hover:bg-slate-50/80">
                         <TableHead className="pl-8 font-bold text-navy h-14">Material Name</TableHead>
+                        <TableHead className="font-bold text-navy">Brand / specification</TableHead>
                         <TableHead className="font-bold text-navy">Category</TableHead>
                         <TableHead className="font-bold text-navy">Unit</TableHead>
                         <TableHead className="font-bold text-navy w-40">Estimated Quantity</TableHead>
@@ -639,6 +640,17 @@ function NewEstimateForm() {
                               onChange={(e) => handleMaterialChange(item.id, 'name', e.target.value)}
                               className="bg-transparent border-none p-0 font-medium text-navy focus-visible:ring-0 focus-visible:underline"
                              />
+                          </TableCell>
+                          <TableCell>
+                            <Input
+                              aria-label={`${item.name} brand`}
+                              placeholder="Add brand"
+                              maxLength={120}
+                              title={item.brand}
+                              value={item.brand ?? ""}
+                              onChange={(e) => handleMaterialChange(item.id, 'brand', e.target.value)}
+                              className="min-w-64 h-10 border-slate-200 rounded-lg text-sm text-navy"
+                            />
                           </TableCell>
                           <TableCell>
                              <Input 
@@ -666,7 +678,7 @@ function NewEstimateForm() {
                         </TableRow>
                       ))}
                       <TableRow className="bg-emerald-50/30 hover:bg-emerald-50/30">
-                        <TableCell colSpan={4} className="py-4 pl-8">
+                        <TableCell colSpan={5} className="py-4 pl-8">
                           <Dialog open={isAddMaterialOpen} onOpenChange={setIsAddMaterialOpen}>
                             <DialogTrigger render={
                               <Button variant="ghost" size="sm" className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50">
@@ -984,6 +996,7 @@ function NewEstimateForm() {
                                   <div>
                                     <p className="font-bold text-navy text-sm">{m.name}</p>
                                     <p className="text-[10px] text-slate-400 italic">{m.category}</p>
+                                    {m.brand && <p className="text-xs text-slate-600 mt-0.5 whitespace-normal">{m.brand}</p>}
                                   </div>
                                 </div>
                               </TableCell>
